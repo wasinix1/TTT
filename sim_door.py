@@ -394,6 +394,153 @@ def test_moving_up_is_called():
     shutil.rmtree(d)
 
 
+# --------------------------------------------------------------- phase 2
+
+def sets_night(app, n_pairs=2, tables=1):
+    cup = doubles_night(app, tables=tables, start=False)
+    s = app.store
+    fid = s.cups[cup].format_id
+    app.act("admin", "update_format", {"id": fid, "config": {"scoring": {
+        "best_of": 3, "points_to": 11, "detail": "sets"}}})
+    app.act("admin", "start_format", {"id": fid})
+    keys = []
+    for i in range(n_pairs):
+        k, e, _ = pair_in(app, cup, f"A{i} Alt", f"B{i} Berg")
+        keys.append((k, e))
+    return cup, keys
+
+
+def side_keys(app, keys):
+    m = on_table(app)
+    by = {e: k for k, e in keys}
+    return m, by[m.entrant_a], by[m.entrant_b]
+
+
+def test_one_tap_result():
+    print("\n[3.2: in a cup that asks for sets, the result is one tap]")
+    from tt.models import is_sets, score_line
+    from tt import bot
+    app, d = fresh()
+    s = app.store
+    cup, keys = sets_night(app)
+    m, ka, kb = side_keys(app, keys)
+    check(m.scoring.sets_only(), "the match carries the cup's sets-only scoring")
+    r = hall(app, ka, "score", {"sets": [2, 1]})
+    check(r["claim"]["status"] == "sent", "one tap, 2:1, is a report")
+    ask = hall(app, kb, "", post=False)["confirm"]
+    check(ask and ask[0]["sets"] == [1, 2], "the other side sees it their way round: 1:2")
+    r = hall(app, kb, "score", {"sets": [1, 2]})
+    check(r["claim"]["status"] == "agreed" and m.status == "done",
+          "the other side tapping the same result from their side agrees it")
+    check(is_sets(m.games) and score_line(m.games) == "2:1" and m.winner == "a",
+          "stored as the result alone, read as 2:1, no points invented")
+    m2, ka, kb = side_keys(app, keys)
+    check(raises(lambda: hall(app, ka, "score", {"sets": [2, 2]})), "2:2 is not a result")
+    check(raises(lambda: hall(app, ka, "score", {"sets": [3, 0]})), "3:0 is not a best of 3")
+    r = hall(app, ka, "score", {"games": [[11, 7], [9, 11], [11, 4]]})
+    check(r["claim"]["status"] == "sent", "points can still be entered instead")
+    hall(app, kb, "confirm", {"id": r["claim"]["id"], "yes": 1})
+    rows = app.store.formats[s.cups[cup].format_id].standings(s)[0]["rows"]
+    check(all(x["points"] == "" and x["point_diff"] == 0 for x in rows),
+          "a sets cup's table shows no points and never ranks on them, even where given")
+    check(sorted(x["games"] for x in rows) == ["2:4", "4:2"], "sets are counted, from both kinds of result")
+    # a cup that asks for points does not take the result alone
+    app2, d2 = fresh()
+    cup2 = doubles_night(app2)
+    k1, _, _ = pair_in(app2, cup2, "Anna Alt", "Ben Berg")
+    pair_in(app2, cup2, "Cem Cat", "Dana Dorn")
+    check(raises(lambda: hall(app2, k1, "score", {"sets": [2, 0]})), "a points cup refuses the result alone")
+    # Telegram: the buttons and the text
+    kb_ = bot.sets_keyboard(on_table(app))
+    check([b["text"] for row in kb_ for b in row] == ["2:0", "2:1", "1:2", "0:2"],
+          "Telegram's table call carries the four results as buttons")
+    check(bot.sets_from_text([[2, 1]], on_table(app)) == [[1, 0], [1, 0], [0, 1]],
+          "and a typed 2:1 reads as the result in a sets cup")
+    shutil.rmtree(d); shutil.rmtree(d2)
+
+
+def test_lock_screen():
+    print("\n[3.3: the result from the lock screen]")
+    from tt.push import Push
+    app, d = fresh()
+    s = app.store
+    got = []
+    app.push = Push(app, d, sender=lambda sub, payload, *a, **kw: got.append((sub["endpoint"], payload)) or 201)
+    cup, keys = sets_night(app, n_pairs=3)
+    ends = {}
+    for k, e in keys:
+        sub = _sub()
+        ends[k] = sub["endpoint"]
+        _srv.phone(app, k, "push_subscribe", {"sub": sub, "lang": "de"}, True)
+    m, ka, kb = side_keys(app, keys)
+    per = s.median_match_seconds(None)
+    app.push.pump(now=m.started_ts + per - 30)
+    check(not any(p["title"].endswith("ausgegangen?") for _, p in got), "nothing before the match has run its time")
+    app.push.pump(now=m.started_ts + per + 5)
+    app.push.pump(now=m.started_ts + per + 60)
+    asks = [(e, p) for e, p in got if p["title"].endswith("ausgegangen?")]
+    check({e for e, _ in asks} == {ends[ka], ends[kb]} and len(asks) == 2,
+          "once it has run as long as matches take, both sides are asked, once")
+    check(all(p["url"] == "/#report" for _, p in asks), "and the tap opens the score pad")
+    # the other side's report carries a Stimmt button that works without the page
+    r = hall(app, ka, "score", {"sets": [2, 0]})
+    app.push.pump(now=m.started_ts + per + 70)
+    claim = next(p for e, p in got if e == ends[kb] and p.get("act", {}).get("op") == "confirm")
+    check(claim["act"]["title"] == "Stimmt" and claim["key"] == kb,
+          "the other side's call carries Stimmt, signed for their phone")
+    out = _srv.phone(app, claim["key"], claim["act"]["op"], claim["act"]["data"], True, "", "")
+    check(m.status == "done" and out["toast"] == "agreed",
+          "tapping it on the lock screen settles the result — no page, no venue code needed")
+    # the next pair is told to get ready, with a Pause button
+    app.push.pump()
+    nxt = [p for e, p in got if p["title"].startswith("Gleich") and p.get("act")]
+    check(nxt and nxt[-1]["act"]["op"] == "rest" and nxt[-1]["act"]["title"] == "Pause",
+          "the get-ready call carries Pause")
+    act = nxt[-1]
+    _srv.phone(app, act["key"], "rest", act["act"]["data"], True, "", "")
+    check(act["act"]["data"]["eid"] in s.opted_out, "and tapping it takes them out of the line")
+    check(not any(p.get("act") for p in (p for _, p in got) if p["title"].endswith("— du bist dran")),
+          "the table call itself has no button")
+    shutil.rmtree(d)
+
+
+def test_tap_ledger():
+    print("\n[3.6: the tap ledger — what a self-run evening asks of each team's phone]")
+    from collections import Counter
+    app, d = fresh()
+    s = app.store
+    cup, keys = sets_night(app, n_pairs=6, tables=2)
+    key_of = {e: k for k, e in keys}
+    taps = Counter()          # (team, what) -> required phone actions
+    played = Counter()
+    t = s.clock()
+    s.clock = lambda: t
+    matches = 0
+    for _ in range(24):
+        live = [s.matches[x.match_id] for x in s.tables.values() if x.match_id]
+        if not live:
+            break
+        for m in live:
+            # one side reports with one tap; the other side does nothing at all
+            hall(app, key_of[m.entrant_a], "score", {"sets": [2, 1]})
+            taps[(m.entrant_a, "report")] += 1
+        # silence: two minutes later every report counts on its own
+        t += 2 * 60 + 1
+        app.sweep(now=t)
+        for m in live:
+            check(m.status == "done", "a result nobody answered counted after two minutes") if matches == 0 else None
+            matches += 1
+            played[m.entrant_a] += 1
+            played[m.entrant_b] += 1
+        t += 30
+        app.sweep(now=t)
+    check(matches >= 12, f"a whole evening played: {matches} matches")
+    per_match = max(taps[(e, "report")] / played[e] for e in played if played[e])
+    check(per_match <= 1, "at most one required tap per team per match, to report")
+    check(not any(k[1] != "report" for k in taps), "nothing required to confirm, or to be called")
+    shutil.rmtree(d)
+
+
 def run():
     test_one_phone_per_team()
     test_the_cup_poster()
@@ -405,6 +552,9 @@ def run():
     test_the_desk_frees_and_overrides()
     test_replay_reproduces_the_lists()
     test_moving_up_is_called()
+    test_one_tap_result()
+    test_lock_screen()
+    test_tap_ledger()
 
 
 if __name__ == "__main__":

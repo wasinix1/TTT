@@ -20,7 +20,7 @@ passed, so a table never sits blocked on somebody without a phone.
 import hashlib
 import hmac
 
-from .models import decide_winner
+from .models import decide_winner, score_line, is_sets
 
 # How long after a result it can still be corrected from a phone: long
 # enough to notice on the walk back from the table, short enough that last
@@ -202,6 +202,7 @@ def fix_view(app, person_id):
         return None
     return {"match_id": m.id, "opponent": app.side_name(m, "b" if side == "a" else "a"),
             "games": mine(m.games, side), "bo": m.scoring.best_of,
+            "sets": m.scoring.sets_only(),
             "pts": m.scoring.points_to, "need": m.scoring.games_to_win(),
             "until": m.done_ts + FIX_WINDOW}
 
@@ -231,7 +232,36 @@ def _disputed(app, m, says):
 
 
 def games_line(games):
-    return " ".join(f"{a}:{b}" for a, b in games)
+    return score_line(games)
+
+
+def reported_games(p, scoring):
+    """The score a player sent, their side first: game by game, or — in
+    a cup that asks for sets — the result alone, `sets: [won, lost]`."""
+    if p.get("sets") is not None:
+        w, l = (int(x) for x in p["sets"])
+        games = [[1, 0]] * max(0, w) + [[0, 1]] * max(0, l)   # canon() orders it
+    else:
+        games = [[int(a), int(b)] for a, b in p.get("games") or []]
+    if is_sets(games):
+        # the result alone: only where the cup asks for it, and only a
+        # result this best-of can end in
+        w = sum(1 for a, b in games if a > b)
+        l = len(games) - w
+        need = scoring.games_to_win()
+        if not scoring.sets_only() or max(w, l) != need or min(w, l) >= need:
+            return None
+    return games
+
+
+def canon(games):
+    """A score in a/b terms, as it is compared and stored: a sets-only
+    result as a's sets then b's, whichever side it came from, so the two
+    sides saying the same result say the same thing."""
+    if is_sets(games):
+        a = sum(1 for x, y in games if x > y)
+        return [[1, 0]] * a + [[0, 1]] * (len(games) - a)
+    return games
 
 
 def claim(app, p):
@@ -249,11 +279,14 @@ def claim(app, p):
         return {"status": "not_playing"}
     if not s.match_rule(m, "player_scores"):
         return {"status": "off"}
-    games_mine = [[int(a), int(b)] for a, b in p["games"]]
+    try:
+        games_mine = reported_games(p, m.scoring)
+    except (TypeError, ValueError):
+        games_mine = None
     if not games_mine or any(not (0 <= x <= 99) for g in games_mine for x in g):
         return {"status": "invalid", "need": m.scoring.games_to_win(),
                 "best_of": m.scoring.best_of}
-    games = mine(games_mine, side)               # back to a/b
+    games = canon(mine(games_mine, side))        # back to a/b
     if not decide_winner(games, m.scoring):
         return {"status": "invalid", "need": m.scoring.games_to_win(),
                 "best_of": m.scoring.best_of}
@@ -326,8 +359,8 @@ def fix(app, p):
     m, side = fixable(s, p["person_id"])
     if not m or m.id != p.get("match_id"):
         raise ValueError("that result can't be corrected from here any more — ask the organisers")
-    games = mine([[int(a), int(b)] for a, b in p["games"]], side)
-    if not decide_winner(games, m.scoring) or any(not (0 <= x <= 99) for g in games for x in g):
+    games = canon(mine(reported_games(p, m.scoring) or [], side))
+    if not games or not decide_winner(games, m.scoring) or any(not (0 <= x <= 99) for g in games for x in g):
         return {"status": "invalid", "need": m.scoring.games_to_win()}
     if games == m.games:
         return {"status": "same"}

@@ -132,6 +132,7 @@ const STR = {
     pauseFweb: 'Tap “I’m back” when you are', noShow: 'Opponent not here?', noShowQ: o => `${o} never came to the table? They go on a break and the table goes to the next match — you’re back in the line.`,
     reportedAuto: (s, t) => `Reported ${s} — counts at ${t} unless they object`, reportedWait: s => `Reported ${s} — waiting for the other side`,
     padNoteAuto: (o, m) => `${o} confirms, or it counts after ${m} min.`,
+    setsNote: 'Tap the result, your sets first.', addPoints: 'Enter points instead',
     ciH: 'Not on the list?', ciP: 'Check yourself in and you’re in the line.', ciName: 'First and last name', ciPartner: 'Partner, first and last name', ciGo: 'Check me in',
     ciReg: 'Signed up already? Search your name.', ciRegRow: c => 'signed up · ' + c, ciTap: 'check in',
     ciPairK: 'With a partner', ciSeekK: 'Looking for one',
@@ -251,6 +252,7 @@ const STR = {
     pauseFweb: 'Tipp „Ich bin wieder da“, wenn du zurück bist', noShow: 'Gegenseite nicht da?', noShowQ: o => `${o} ist nicht an den Tisch gekommen? Dann gehen sie in Pause und der Tisch an das nächste Spiel — du bist wieder in der Reihe.`,
     reportedAuto: (s, t) => `Gemeldet: ${s} — zählt um ${t}, wenn niemand widerspricht`, reportedWait: s => `Gemeldet: ${s} — wartet auf die andere Seite`,
     padNoteAuto: (o, m) => `${o} bestätigt, sonst zählt es nach ${m} Min.`,
+    setsNote: 'Tipp das Ergebnis, deine Sätze zuerst.', addPoints: 'Punkte nachtragen',
     ciH: 'Nicht auf der Liste?', ciP: 'Trag dich selbst ein und du bist in der Reihe.', ciName: 'Vor- und Nachname', ciPartner: 'Partner:in, Vor- und Nachname', ciGo: 'Ich bin da',
     ciReg: 'Schon angemeldet? Such deinen Namen.', ciRegRow: c => 'angemeldet · ' + c, ciTap: 'einchecken',
     ciPairK: 'Mit Partner:in', ciSeekK: 'Partner:in gesucht',
@@ -332,7 +334,11 @@ function short(name) {             // "Maximilian Hofbauer" -> "Maximilian H."
 }
 const hhmm = ts => { if (!ts) return ''; const d = new Date(ts * 1000); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); };
 const setsOf = games => { let a = 0, b = 0; (games || []).forEach(([x, y]) => { if (x > y) a++; else if (y > x) b++; }); return [a, b]; };
-const scoreLine = games => (games || []).map(([a, b]) => `${a}:${b}`).join(' · ');
+// a sets-only result is one [1,0] or [0,1] per set (tt/models.py is_sets)
+const isSets = games => !!(games && games.length) && games.every(([a, b]) => a + b === 1 && a * b === 0);
+const scoreLine = games => isSets(games)
+  ? (w => `${w}:${games.length - w}`)(games.filter(([a, b]) => a > b).length)
+  : (games || []).map(([a, b]) => `${a}:${b}`).join(' · ');
 
 /* ------------------------------------------------------------ state */
 
@@ -558,8 +564,10 @@ function stateOf(e, playerName) {
         table: tableName(t), table_no: t.number, match: m.id,
         opponent: side === 'a' ? m.b : m.a,
         partners: mine.filter(n => n !== playerName),
-        label: labelL(m.label), best_of: L.bestOf(m.scoring.best_of, m.scoring.points_to),
+        label: labelL(m.label), best_of: m.scoring.detail === 'sets' ? 'Best of ' + m.scoring.best_of
+          : L.bestOf(m.scoring.best_of, m.scoring.points_to),
         bo: m.scoring.best_of, pts: m.scoring.points_to, need: Math.floor(m.scoring.best_of / 2) + 1,
+        sets: m.scoring.detail === 'sets',
         since: m.started_ts || null,                       // PROPOSED in match_dto
       });
       break;
@@ -1462,7 +1470,7 @@ function resultsSection() {
     const aW = m.winner === 'a';
     const [sa, sb] = setsOf(m.games);
     // the winner is named first, so the games read from the winner's side
-    const sc = meta.walkover ? L.walkover : (m.games || []).map(g => aW ? `${g[0]}:${g[1]}` : `${g[1]}:${g[0]}`).join(' ');
+    const sc = meta.walkover ? L.walkover : scoreLine((m.games || []).map(g => aW ? g : [g[1], g[0]])).replace(/ · /g, ' ');
     const lb = labelL(m.label);
     const where = [showCup ? cupName(m.cup_id) : '', lb.toLowerCase() === cupName(m.cup_id).toLowerCase() ? '' : lb, sc].filter(Boolean).join(' · ');
     return `<div class="res${isMine(m, ids) ? ' me' : ''}"><span><span class="w">${esc(nice(aW ? m.a : m.b))}</span> <span class="l">${esc(L.beat(nice(aW ? m.b : m.a)))}</span>
@@ -1577,12 +1585,16 @@ function openPad(fix) {
     const f = (PV() || {}).fixable;
     if (!f) return;
     const games = Array.from({ length: f.bo }, (_, i) => f.games[i] ? f.games[i].map(String) : ['', '']);
-    ui.pad = { fix: f.match_id, games, opp: f.opponent, need: f.need, bo: f.bo, pts: f.pts,
-               best: L.bestOf(f.bo, f.pts) };
+    ui.pad = { fix: f.match_id, games: isSets(f.games) ? games.map(() => ['', '']) : games,
+               opp: f.opponent, need: f.need, bo: f.bo, pts: f.pts,
+               best: L.bestOf(f.bo, f.pts), sets: !!f.sets };
   } else {
     const x = playingNow();
     if (!x) return;
-    ui.pad = { games: Array.from({ length: x.bo || 3 }, () => ['', '']), opp: x.opponent, need: x.need || 2, bo: x.bo || 3, pts: x.pts || 11, best: x.best_of };
+    ui.pad = { games: Array.from({ length: x.bo || 3 }, () => ['', '']), opp: x.opponent, need: x.need || 2, bo: x.bo || 3, pts: x.pts || 11, best: x.best_of,
+               // a cup that asks for sets: the possible results are the
+               // whole pad, one tap each; points stay a link away
+               sets: !!x.sets };
   }
   renderPad();
   $('scrim').classList.add('on');
@@ -1595,6 +1607,17 @@ function padSend() {
   if (!st.decided) return;
   const fix = ui.pad.fix;
   act(fix ? 'fix' : 'score', fix ? { match_id: fix, games: st.done } : { games: st.done }, closePad);
+}
+/* One tap: the result, from this side. Sent straight away — it can be
+   taken back until the other side answers, like any report. */
+function padSets(w, l) {
+  if (!ui.pad) return;
+  const fix = ui.pad.fix;
+  act(fix ? 'fix' : 'score', fix ? { match_id: fix, sets: [w, l] } : { sets: [w, l] }, closePad);
+}
+function reportNow() {
+  const v = PV();
+  if (v && v.scores && playingNow() && !(v.reported || []).some(c => !c.fix) && !ui.pad) openPad();
 }
 function closePad() {
   ui.pad = null;
@@ -1609,9 +1632,28 @@ function padState() {
   const decided = w >= p.need || l >= p.need;
   return { done, w, l, decided, shown: decided ? done.length : Math.min(p.bo, Math.max(p.need, done.length + 1)) };
 }
+/* Every result a best-of-n can end in, from the reporter's side, wins
+   first: 2:0 · 2:1 · 1:2 · 0:2 for best of 3. */
+function setResults(need) {
+  const out = [];
+  for (let l = 0; l < need; l++) out.push([need, l]);
+  for (let w = need - 1; w >= 0; w--) out.push([w, need]);
+  return out;
+}
 function renderPad() {
   const p = ui.pad;
   if (!p) return;
+  if (p.sets && !p.points) {
+    $('pad').innerHTML = `<div class="grab"></div><h3>${esc(p.fix ? L.fixH : L.result)}</h3>
+      <p class="note">${esc([(LANG === 'de' ? 'gegen ' : 'against ') + nice(p.opp), p.best].filter(Boolean).join(' · '))}</p>
+      <div class="sets" style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:14px 0">
+        ${setResults(p.need).map(([w, l]) => `<button class="btn${w > l ? ' red' : ''} wide" data-act="pad-sets" data-w="${w}" data-l="${l}"
+          aria-label="${esc(w > l ? L.youWin(w, l) : L.youLose(w, l))}">${w}:${l}</button>`).join('')}
+      </div>
+      <p class="hint">${esc(L.setsNote)} <button class="link" data-act="pad-points">${esc(L.addPoints)}</button></p>
+      <p class="hint">${esc(p.fix ? L.fixNote(nice(p.opp)) : (PV() || {}).auto_min ? L.padNoteAuto(nice(p.opp), PV().auto_min) : L.padNote(nice(p.opp)))}</p>`;
+    return;
+  }
   const st = padState();
   const f = document.activeElement, fid = f && f.id;
   $('pad').innerHTML = `<div class="grab"></div><h3>${esc(p.fix ? L.fixH : L.result)}</h3>
@@ -1995,6 +2037,8 @@ document.addEventListener('click', async e => {
     if (a === 'pad') { buzz('light'); return openPad(); }
     if (a === 'fix-pad') { buzz('light'); return openPad(true); }
     if (a === 'pad-send') return void padSend();
+    if (a === 'pad-sets') return void padSets(+d.w, +d.l);
+    if (a === 'pad-points') { ui.pad.points = true; return renderPad(); }
     return;
   }
   if (a === 'enter') {
@@ -2018,6 +2062,8 @@ document.addEventListener('click', async e => {
   if (a === 'pad') { buzz('light'); return openPad(); }
   if (a === 'fix-pad') { buzz('light'); return openPad(true); }
   if (a === 'pad-send') return void padSend();
+  if (a === 'pad-sets') return void padSets(+d.w, +d.l);
+  if (a === 'pad-points') { ui.pad.points = true; return renderPad(); }
   if (a === 'message') { const text = ui.msg.trim(); if (!text) return; return void act('message', { text }, () => { ui.msg = ''; }); }
   if (a === 'news') return void act('news', { on: !V.me.news });
   if (a === 'unlink') { if (!(await ask(L.unlinkQ))) return; return void act('unlink', {}); }
@@ -2044,7 +2090,15 @@ function start() {
       openPicker();
     }
     posterCup = '';
+    // opened from the "how did it go?" call (tt/push.py, plan 3.3):
+    // straight onto the score pad for the match on their table
+    if (location.hash === '#report') { history.replaceState(null, '', location.pathname + location.search); reportNow(); }
   });
+  if (SHELL === 'web' && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', e => {
+      if (e.data && e.data.open === '/#report') load().then(reportNow);
+    });
+  }
   IO.listen(load);
   pushInit();
   setInterval(load, 30000);

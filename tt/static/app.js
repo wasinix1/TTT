@@ -537,12 +537,25 @@ function sheetTile(t) {
       <span class="nm${winner === 'b' ? ' win' : ''}">${esc(nm(m.b))}</span>${cells('b')}</div>
     ${st.bad ? `<div class="warn2">A game goes to ${s.points_to} and has to be won by ${s.win_by || 2}.</div>` : ''}
     ${playersNote(t)}
+    ${setsRow(m)}
     <div class="acts">
       <button class="save${st.decided ? ' ready' : ''}" data-act="report" data-m="${m.id}" ${st.decided ? '' : 'disabled'}>${
         st.decided ? `Save ${esc(nice(winner === 'a' ? m.a : m.b))} win <span class="ar">→</span>` : 'Save result'}</button>
       ${rq ? `<label class="rq"><input type="checkbox" id="rq-${m.id}" ${(drafts['rq-' + m.id] !== false) ? 'checked' : ''} data-rq="${m.id}"> back in the queue</label>` : ''}
       ${typed ? `<button class="link" data-act="clear" data-m="${m.id}">Clear</button>` : ''}
     </div></div>`;
+}
+
+/* A cup that asks for sets only: every result the match can end in, A's
+   sets first, one tap to save. Points stay possible in the cells. */
+function setsRow(m) {
+  const s = m.scoring || {};
+  if (s.detail !== 'sets') return '';
+  const need = Math.floor((s.best_of || 3) / 2) + 1, res = [];
+  for (let l = 0; l < need; l++) res.push([need, l]);
+  for (let w = need - 1; w >= 0; w--) res.push([w, need]);
+  return `<div class="acts sets"><span class="micro">${esc(nm(m.a))}</span>${res.map(([w, l]) =>
+    `<button class="ghost tiny" data-act="report-sets" data-m="${m.id}" data-w="${w}" data-l="${l}">${w}:${l}</button>`).join('')}</div>`;
 }
 
 /* When a result is saved or a match put back, the table does what TTT
@@ -649,6 +662,7 @@ function tile(t) {
     </div>
     ${st && st.bad ? `<div class="warn2">A game goes to ${s.points_to} and has to be won by ${s.win_by || 2}.</div>` : ''}
     ${sc ? playersNote(t) : ''}
+    ${sc ? setsRow(m) : ''}
     ${sc ? `<div class="acts">
       <button class="save${st.decided ? ' ready' : ''}" data-act="report" data-m="${m.id}" ${st.decided ? '' : 'disabled'}>${
         st.decided ? `Save ${esc(nice(winner === 'a' ? m.a : m.b))} win <span class="ar">→</span>` : 'Save result'}</button>
@@ -670,7 +684,7 @@ function playersNote(t) {
   if (!m) return '';
   const out = [];
   if (r && r.state === 'open') {
-    out.push(`<div class="warn2 note-players"><b>${esc(nm(r.by))}</b> reported ${esc(r.games.map(g => g.join(':')).join(' '))}${
+    out.push(`<div class="warn2 note-players"><b>${esc(nm(r.by))}</b> reported ${esc(gamesText(r.games))}${
       r.counts_at ? ` — counts at ${hhmm(r.counts_at)}` : ' — waiting for the other side'}${canScore()
       ? ` <button class="link" data-act="accept-report" data-m="${m.id}" data-games='${esc(JSON.stringify(r.games))}'>Accept</button>` : ''}</div>`);
   } else if (r && r.state === 'disputed') {
@@ -696,7 +710,7 @@ function playersNote(t) {
 function correctionsNote() {
   const cs = S.corrections || [];
   if (!cs.length) return '';
-  const g = gs => gs.map(x => x.join(':')).join(' ');
+  const g = gamesText;
   return cs.map(c => `<div class="warn2"><b>${esc(nm(c.by))}</b> asks to correct ${esc(nm(c.a))} – ${esc(nm(c.b))}:
       ${esc(g(c.was))} → <b>${esc(g(c.games))}</b>${c.state === 'disputed' ? ' — the other side disagrees' : ' — waiting for the other side'}
       ${canScore() ? `<button class="link" data-act="accept-report" data-m="${esc(c.match_id)}" data-games='${esc(JSON.stringify(c.games))}'>Accept</button>
@@ -1265,7 +1279,8 @@ function renderRecent() {
         <span class="meta">${esc([showCup ? cupName(m.cup_id) : '', m.label || 'bye'].filter(Boolean).join(' · '))}</span></span><span class="s"></span></div>`;
       const aW = m.winner === 'a';
       const [sa, sb] = (m.games || []).reduce(([x, y], [p, q]) => [x + (p > q), y + (q > p)], [0, 0]);
-      const sc = meta.walkover ? 'walkover' : (m.games || []).map(g => aW ? `${g[0]}:${g[1]}` : `${g[1]}:${g[0]}`).join(' ');
+      const sc = meta.walkover ? 'walkover' : setsOnly(m.games) ? (aW ? `${sa}:${sb}` : `${sb}:${sa}`)
+        : (m.games || []).map(g => aW ? `${g[0]}:${g[1]}` : `${g[1]}:${g[0]}`).join(' ');
       const where = [showCup ? cupName(m.cup_id) : '', lb, sc].filter(Boolean).join(' · ');
       return `<div class="row hoverable result"><span class="rt"><span class="w">${esc(nice(aW ? m.a : m.b))}</span>
         <span class="l">beat ${esc(nice(aW ? m.b : m.a))}</span><span class="meta">${esc(where)}</span></span>
@@ -1424,6 +1439,10 @@ function summaryOf(kind, cfg) {
    genuinely wizard-shaped — clear the old event and write the next
    one in a single reviewed commit. */
 
+// a sets-only result: one [1,0] or [0,1] per set (tt/models.py is_sets)
+const setsOnly = g => !!(g && g.length) && g.every(([a, b]) => a + b === 1 && a * b === 0);
+const gamesText = g => setsOnly(g) ? `${g.filter(([a, b]) => a > b).length}:${g.filter(([a, b]) => b > a).length}`
+  : (g || []).map(x => x.join(':')).join(' ');
 let wiz = null;              // null = closed
 const AUTO_DEFAULT = 2;      // minutes an unanswered result waits, unless the cup says
 const WIZ_STEPS = ['Event', 'Cups', 'Tables', 'Review'];
@@ -1677,6 +1696,9 @@ function wizCups() {
           <div class="field" style="max-width:105px"><label for="${pfx}f-pts">Points to</label>
             <select id="${pfx}f-pts" data-f="${pfx}f_pts">${[11, 21].map(n =>
               `<option value="${n}" ${+(form[pfx + 'f_pts'] ?? 11) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+          <div class="field" style="max-width:150px"><label for="${pfx}f-det" title="Sets only: players tap 2:1 and nothing else; ties go on set difference, never points">Results</label>
+            <select id="${pfx}f-det" data-f="${pfx}f_det">${[['points', 'Game by game'], ['sets', 'Sets only (2:1)']].map(([k, l]) =>
+              `<option value="${k}" ${(form[pfx + 'f_det'] ?? 'points') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         </div>
         ${(fieldsFor(pfx)[c.kind] || (() => ''))()}
       </div>` : ''}
@@ -1947,6 +1969,9 @@ function drawSettings(f, pfx) {
       <div class="field" style="max-width:105px"><label for="${pfx}f-pts">Points to</label>
         <select id="${pfx}f-pts" data-f="${pfx}f_pts">${[11, 21].map(n =>
           `<option value="${n}" ${+(form[pfx + 'f_pts'] ?? 11) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+          <div class="field" style="max-width:150px"><label for="${pfx}f-det" title="Sets only: players tap 2:1 and nothing else; ties go on set difference, never points">Results</label>
+            <select id="${pfx}f-det" data-f="${pfx}f_det">${[['points', 'Game by game'], ['sets', 'Sets only (2:1)']].map(([k, l]) =>
+              `<option value="${k}" ${(form[pfx + 'f_det'] ?? 'points') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     </div>
     ${(fieldsFor(pfx)[f.kind] || (() => ''))()}
     ${f.cup_id ? '' : `<p class="sub">Not in a cup, so nobody is sent here automatically.</p>`}
@@ -1990,6 +2015,9 @@ function newDrawBlock(c) {
       <div class="field" style="max-width:105px"><label for="${pfx}f-pts">Points to</label>
         <select id="${pfx}f-pts" data-f="${pfx}f_pts">${[11, 21].map(n =>
           `<option value="${n}" ${+(form[pfx + 'f_pts'] ?? 11) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+          <div class="field" style="max-width:150px"><label for="${pfx}f-det" title="Sets only: players tap 2:1 and nothing else; ties go on set difference, never points">Results</label>
+            <select id="${pfx}f-det" data-f="${pfx}f_det">${[['points', 'Game by game'], ['sets', 'Sets only (2:1)']].map(([k, l]) =>
+              `<option value="${k}" ${(form[pfx + 'f_det'] ?? 'points') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     </div>
     ${(fieldsFor(pfx)[kind] || (() => ''))()}
     <div class="inline">
@@ -2209,7 +2237,8 @@ function formatConfig(pfx, kind) {
   const n = key => { const x = parseFloat(form[pfx + key]); return isNaN(x) ? null : x; };
   const v = (key, dflt) => form[pfx + key] ?? dflt;
   const cfg = {
-    scoring: { best_of: +v('f_bo', 3), points_to: +v('f_pts', 11) },
+    scoring: { best_of: +v('f_bo', 3), points_to: +v('f_pts', 11),
+               ...(v('f_det', 'points') === 'sets' ? { detail: 'sets' } : {}) },
   };
   if (kind === 'open_play') Object.assign(cfg, {
     mode: v('c_mode', 'pairs'),
@@ -2243,6 +2272,7 @@ function seedFormat(pfx, kind, cfg) {
   const sc = cfg.scoring || {};
   set('f_bo', sc.best_of ?? 3);
   set('f_pts', sc.points_to ?? 11);
+  form[pfx + 'f_det'] = sc.detail === 'sets' ? 'sets' : 'points';
   if (kind === 'open_play') {
     set('c_mode', cfg.mode); set('c_gap', cfg.base_gap);
     set('c_widen', cfg.widen_every);
@@ -3399,7 +3429,14 @@ document.addEventListener('click', async e => {
   if (cup) { setCup(cup.dataset.cup); return; }
   const b = e.target.closest('button[data-act]');
   if (!b) return;
-  const a = b.dataset.act;
+  let a = b.dataset.act;
+  if (a === 'report-sets') {
+    // a cup that asks for sets: the result alone, as the phones send it —
+    // one [1,0] or [0,1] per set (tt/models.py is_sets)
+    const w = +b.dataset.w, l = +b.dataset.l;
+    drafts[b.dataset.m] = [...Array(w).fill(['1', '0']), ...Array(l).fill(['0', '1'])];
+    a = 'report';
+  }
   const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
 
   if (a === 'admit') {

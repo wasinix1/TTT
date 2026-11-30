@@ -304,8 +304,10 @@ def act(bot, user, op, d):
             toast = "Gute Heimfahrt!" if d.get("on") else "Schön, dass du noch da bist"
     elif op == "score":
         try:
-            games = [[int(a), int(b)] for a, b in d.get("games") or []]
-        except (TypeError, ValueError):
+            # a cup that asks for sets sends the result alone: [won, lost]
+            games = ([[1, 0]] * int(d["sets"][0]) + [[0, 1]] * int(d["sets"][1])
+                     if d.get("sets") else [[int(a), int(b)] for a, b in d.get("games") or []])
+        except (TypeError, ValueError, IndexError, KeyError):
             raise ValueError("Das sind keine Punkte.")
         if not games or any(not (0 <= x <= 99) for g in games for x in g):
             raise ValueError("Das sind keine Punkte.")
@@ -328,8 +330,10 @@ def act(bot, user, op, d):
         if not pid:
             raise ValueError("Das kannst nur du selbst korrigieren.")
         try:
-            games = [[int(a), int(b)] for a, b in d.get("games") or []]
-        except (TypeError, ValueError):
+            # a cup that asks for sets sends the result alone: [won, lost]
+            games = ([[1, 0]] * int(d["sets"][0]) + [[0, 1]] * int(d["sets"][1])
+                     if d.get("sets") else [[int(a), int(b)] for a, b in d.get("games") or []])
+        except (TypeError, ValueError, IndexError, KeyError):
             raise ValueError("Das sind keine Punkte.")
         r = bot.system("score_fix", {"person_id": pid, "via": "telegram",
                                      "match_id": d.get("match_id"), "games": games})

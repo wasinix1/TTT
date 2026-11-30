@@ -1431,7 +1431,7 @@ class App:
     def op_report(self, p):
         s = self.store
         m = s.matches[p["match_id"]]
-        games = [[int(a), int(b)] for a, b in p["games"]]
+        games = play.canon([[int(a), int(b)] for a, b in p["games"]])
         winner = p.get("winner") or decide_winner(games, m.scoring)
         if not winner:
             raise ValueError("that score does not decide the match")
@@ -3737,7 +3737,8 @@ def phone(app, key, op, d, post, origin="", code=""):
         toast = "waitlist" if r.get("waitlist") else "waiting" if r.get("waiting") else "in" if r.get("entrant_id") and not r.get("already") else ""
     elif op == "score":
         r = app.act("system", "score_claim", {"person_id": pid, "via": "phone",
-                                               "games": d.get("games") or []}, actor="phone")
+                                               "games": d.get("games") or [],
+                                               "sets": d.get("sets")}, actor="phone")
         if r["status"] == "not_playing":
             raise ValueError("no match of yours is on a table")
         if r["status"] == "off":
@@ -3753,7 +3754,8 @@ def phone(app, key, op, d, post, origin="", code=""):
     elif op == "fix":
         r = app.act("system", "score_fix", {"person_id": pid, "via": "phone",
                                              "match_id": d.get("match_id"),
-                                             "games": d.get("games") or []}, actor="phone")
+                                             "games": d.get("games") or [],
+                                             "sets": d.get("sets")}, actor="phone")
         if r["status"] == "invalid":
             raise ValueError(f"that does not finish the match — it takes {r['need']} games")
         out["fix"] = r

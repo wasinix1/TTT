@@ -9,15 +9,28 @@ class Scoring:
     best_of: int = 3
     points_to: int = 11
     win_by: int = 2
+    # What players are asked for (docs/plan-door-challenge-friction.md 3.2):
+    # "points", game by game, or "sets", the result alone in one tap (2:1).
+    # A sets-only result is stored as one [1, 0] or [0, 1] per set — a real
+    # game can never end 1:0, so it is unmistakable (is_sets) — which keeps
+    # the winner, set difference and two sides agreeing exactly as they
+    # were, and invents no points. Standings in a sets cup ignore points.
+    detail: str = "points"
 
     def games_to_win(self) -> int:
         return self.best_of // 2 + 1
 
+    def sets_only(self) -> bool:
+        return self.detail == "sets"
+
     def to_dict(self):
         # by hand: this runs for every row of every running order, and
         # dataclasses.asdict is a deep copy that costs ten times as much
-        return {"best_of": self.best_of, "points_to": self.points_to,
-                "win_by": self.win_by}
+        d = {"best_of": self.best_of, "points_to": self.points_to,
+             "win_by": self.win_by}
+        if self.detail == "sets":
+            d["detail"] = "sets"
+        return d
 
     @staticmethod
     def from_dict(d):
@@ -26,7 +39,27 @@ class Scoring:
             best_of=int(d.get("best_of", 3)),
             points_to=int(d.get("points_to", 11)),
             win_by=int(d.get("win_by", 2)),
+            detail="sets" if d.get("detail") == "sets" else "points",
         )
+
+
+def is_sets(games) -> bool:
+    """Whether a score is a sets-only result: one [1, 0] or [0, 1] per set."""
+    return bool(games) and all(sorted(g) == [0, 1] for g in games)
+
+
+def sets_games(won, lost):
+    """A sets-only result as stored: the winner's sets first, so the two
+    sides reporting the same result report the same thing."""
+    return [[1, 0]] * int(won) + [[0, 1]] * int(lost)
+
+
+def score_line(games, sep=" "):
+    """A score as people read it: "11:7 11:5", or "2:1" for sets only."""
+    if is_sets(games):
+        w = sum(1 for a, b in games if a > b)
+        return f"{w}:{len(games) - w}"
+    return sep.join(f"{a}:{b}" for a, b in games)
 
 
 @dataclass

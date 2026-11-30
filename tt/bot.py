@@ -141,7 +141,30 @@ def announce_preview(p, details, has_url):
 
 
 def best_of(m):
+    if m.scoring.sets_only():
+        return f"Best of {m.scoring.best_of}"
     return f"Best of {m.scoring.best_of} bis {m.scoring.points_to}"
+
+
+def sets_keyboard(m):
+    """A cup that asks for the result alone: every result this best-of can
+    end in, one tap each, the player's own sets first (plan 3.2)."""
+    need = m.scoring.games_to_win()
+    res = [(need, l) for l in range(need)] + [(w, need) for w in range(need - 1, -1, -1)]
+    half = (len(res) + 1) // 2
+    row = lambda xs: [button(f"{w}:{l}", f"ks:{w}-{l}") for w, l in xs]
+    return [row(res[:half]), row(res[half:])]
+
+
+def sets_from_text(games, m):
+    """'2:1' typed in a cup that asks for sets: that result, as stored."""
+    if not m or not m.scoring.sets_only() or len(games) != 1:
+        return games
+    w, l = games[0]
+    need = m.scoring.games_to_win()
+    if max(w, l) == need and min(w, l) < need:
+        return [[1, 0]] * w + [[0, 1]] * l
+    return games
 
 
 def _side_of(m, pid):
@@ -153,7 +176,8 @@ def _mine(games, side):
 
 
 def games_line(games):
-    return " · ".join(f"{a}:{b}" for a, b in games)
+    from .models import score_line
+    return score_line(games, " · ")
 
 
 def sent_line(r):
@@ -232,7 +256,10 @@ def text_go(app, m, pid, table, multi, scores):
     lines = [f"🏓 <b>Du bist dran — {esc(table_de(table))}</b>",
              (f"mit {esc(', '.join(mates))} " if mates else "") + f"gegen {esc(opp)}",
              esc(" · ".join(where + [best_of(m)]))]
-    if scores:
+    if scores and m.scoring.sets_only():
+        lines += ["", "<i>Nach dem Spiel einfach antippen, wie es ausgegangen ist — "
+                      "eure Sätze zuerst. Punkte gehen auch: 11:7 9:11 11:5</i>"]
+    elif scores:
         lines += ["", "<i>Nach dem Spiel einfach das Ergebnis hier eintippen, "
                       "z. B. 11:7 9:11 11:5</i>"]
     return "\n".join(lines)
@@ -654,6 +681,7 @@ class Conversation:
                     out.update(table=table_de(t), match=m.id, opponent=opp, partners=mates,
                                label=label_de(m.label), best_of=best_of(m),
                                bo=m.scoring.best_of, need=m.scoring.games_to_win(),
+                               sets=m.scoring.sets_only(),
                                table_no=t.number, since=m.started_ts)
                     break
         elif st in ("waiting", "drawn"):
@@ -949,6 +977,15 @@ class Conversation:
         # results
         if verb in ("k+", "k-"):
             return self.on_claim_answer(uid, int(arg or 0), verb == "k+", mid)
+        if verb == "ks":
+            # one tap on a result in a cup that asks for sets
+            try:
+                w, l = (int(x) for x in (arg or "").split("-"))
+            except ValueError:
+                return ""
+            if not self.on_score(uid, [[1, 0]] * w + [[0, 1]] * l):
+                return "Gerade läuft kein Spiel von dir."
+            return ""
         if verb == "kw":
             done = self.withdraw(uid, int(arg or 0))
             self.edit(uid, mid, "↩ Zurückgezogen — tipp einfach das richtige Ergebnis ein."
@@ -1156,6 +1193,12 @@ class Conversation:
     def on_score(self, uid, games_mine):
         """A score typed into the chat. False if it was not one after all
         (they are not playing), so it goes to the orga instead."""
+        from . import play
+        pid = self._person(uid)
+        if pid:
+            with self.store.lock:
+                m, _ = play.live_match(self.store, pid)
+            games_mine = sets_from_text(games_mine, m)
         r = self.claim(uid, games_mine)
         st = r["status"]
         if st in ("not_playing", "off"):

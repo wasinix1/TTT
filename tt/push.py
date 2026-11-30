@@ -42,14 +42,18 @@ WORDS = {
            "fix": lambda b: f"{b} says your last result was wrong",
            "fix_b": lambda g: f"It should be {g} — is that right?",
            "table": lambda n: f"Table {n}",
-           "in": lambda c: f"You’re in — {c}", "in_b": "A place came free. The wall will call you."},
+           "in": lambda c: f"You’re in — {c}", "in_b": "A place came free. The wall will call you.",
+           "ask": lambda t: f"{t} — how did it go?", "ask_b": "Tap to enter the result.",
+           "yes": "Right", "pause": "Break"},
     "de": {"go": lambda t: f"{t} — du bist dran", "against": lambda o: f"gegen {o}",
            "next": "Gleich bist du dran", "next_b": lambda t: f"Der erste freie Tisch ist deiner · {t}",
            "claim": lambda b: f"{b} meldet ein Ergebnis", "claim_b": lambda g: f"{g} — stimmt das?",
            "fix": lambda b: f"{b} meldet einen Fehler im letzten Ergebnis",
            "fix_b": lambda g: f"Richtig wäre {g} — stimmt das?",
            "table": lambda n: f"Tisch {n}",
-           "in": lambda c: f"Ihr seid drin — {c}", "in_b": "Ein Platz ist frei geworden. Die Wand ruft euch auf."},
+           "in": lambda c: f"Ihr seid drin — {c}", "in_b": "Ein Platz ist frei geworden. Die Wand ruft euch auf.",
+           "ask": lambda t: f"{t} — wie ist’s ausgegangen?", "ask_b": "Tipp hier und trag das Ergebnis ein.",
+           "yes": "Stimmt", "pause": "Pause"},
 }
 
 
@@ -160,6 +164,18 @@ class Push:
                 m = s.matches.get(t.match_id) if t.match_id else None
                 if not m or m.status != "live":
                     continue
+                # plan 3.3: once a match has run about as long as matches
+                # take tonight, both sides are asked for the result, once —
+                # unless somebody already reported it
+                if m.started_ts and s.match_rule(m, "player_scores") and not s.open_claims(m):
+                    due = m.started_ts + s.median_match_seconds(
+                        s.cup_of_format(s.formats.get(m.format_id)))
+                    if due <= now < due + STALE:
+                        for pid in m.players():
+                            who = person(pid)
+                            if who in people:
+                                out.append((f"ask:{m.id}:{m.queued_seq}:{who}", who,
+                                            {"kind": "ask", "table": t}))
                 if m.started_ts and now - m.started_ts > STALE:
                     continue
                 for side in ("a", "b"):
@@ -181,11 +197,15 @@ class Push:
                         tag = f"m:{r['id']}" if r["kind"] == "fixture" else f"q:{eid}:{stint}"
                         if r["kind"] != "fixture" and stint is None:
                             continue
+                        # a break from the lock screen, where the break is
+                        # theirs to take (plan 3.3)
+                        pause = bool(s.cup_rule(e.cup_id, "self_checkin")) and r["kind"] != "fixture"
                         for pid in e.player_ids:
                             who = person(pid)
                             if who in people:
                                 out.append((f"next:{tag}:{who}", who,
-                                            {"kind": "next", "tables": b.get("tables", [])}))
+                                            {"kind": "next", "tables": b.get("tables", []),
+                                             "eid": eid if pause else None}))
             for c in s.claims.values():
                 m = s.matches.get(c["match_id"])
                 if c["state"] != "open" or (c not in s.open_claims(m)
@@ -198,7 +218,8 @@ class Push:
                         view = [list(g) if other == "a" else [g[1], g[0]] for g in c["games"]]
                         out.append((f"claim:{c['id']}:{who}", who,
                                     {"kind": "claim", "by": self.app.side_name(m, c["side"]),
-                                     "games": view, "fix": bool(c.get("fix"))}))
+                                     "games": view, "fix": bool(c.get("fix")),
+                                     "claim_id": c["id"]}))
             # a waiting list moved them up (server.App._promote): once
             for r in s.registrations.values():
                 if r.status != "confirmed" or not r.promoted_ts or now - r.promoted_ts > STALE:
@@ -233,17 +254,33 @@ class Push:
             t = (W["table"](nums[0]) if len(nums) == 1 else
                  (("Tische " if lang == "de" else "Tables ") + f"{min(nums)}–{max(nums)}")
                  if nums else "")
-            return {"title": W["next"], "body": W["next_b"](t).rstrip(" ·"),
-                    "tag": "ttt-call", "topic": "call"}
+            out = {"title": W["next"], "body": W["next_b"](t).rstrip(" ·"),
+                   "tag": "ttt-call", "topic": "call"}
+            if what.get("eid"):
+                # Android shows it as a button; anywhere else the tap opens the page
+                out["act"] = {"title": W["pause"], "op": "rest",
+                              "data": {"eid": what["eid"], "on": True}}
+            return out
+        if what["kind"] == "ask":
+            t = what["table"]
+            name = (t.name or "").strip()
+            label = table_de(t) if lang == "de" else \
+                (name if name and not name.startswith("Table ") else W["table"](t.number))
+            return {"title": W["ask"](label), "body": W["ask_b"], "tag": "ttt-ask",
+                    "topic": "ask", "url": "/#report"}
         if what["kind"] == "in":
             return {"title": W["in"](what["cup"]), "body": W["in_b"],
                     "tag": "ttt-call", "topic": "call", "sticky": True}
-        g = " ".join(f"{a}:{b}" for a, b in what["games"])
+        from .models import score_line
+        g = score_line(what["games"])
         if what.get("fix"):
             return {"title": W["fix"](what["by"]), "body": W["fix_b"](g),
                     "tag": "ttt-claim", "topic": "claim", "sticky": True}
         return {"title": W["claim"](what["by"]), "body": W["claim_b"](g),
-                "tag": "ttt-claim", "topic": "claim", "sticky": True}
+                "tag": "ttt-claim", "topic": "claim", "sticky": True,
+                **({"act": {"title": W["yes"], "op": "confirm",
+                            "data": {"id": what["claim_id"], "yes": True}}}
+                   if what.get("claim_id") else {})}
 
     # -- sending
     def changed(self):
@@ -263,7 +300,13 @@ class Push:
             for sub in subs:
                 w = self.words(what, sub["lang"])
                 payload = {k: w[k] for k in ("title", "body", "tag")}
-                payload.update(url="/", sticky=bool(w.get("sticky")))
+                payload.update(url=w.get("url") or "/", sticky=bool(w.get("sticky")))
+                if w.get("act"):
+                    # one button on the notification (plan 3.3). The service
+                    # worker sends it as this phone would, with its key —
+                    # the payload is encrypted to this phone alone
+                    payload["act"] = w["act"]
+                    payload["key"] = self.app.player_key(who)
                 try:
                     status = self.send(sub, payload, self.vapid, self.subject(),
                                        ttl=CALL_TTL, topic=w["topic"])

@@ -77,9 +77,11 @@ def plan(app, ok_chats, now):
             chat = reach.get(pid)
             if not chat:
                 continue
+            scores = s.match_rule(m, "player_scores")
             out.append(_notice(
                 f"go:{m.id}:{m.queued_seq}:{chat}", chat,
-                copy.text_go(app, m, pid, t, multi, s.match_rule(m, "player_scores")),
+                copy.text_go(app, m, pid, t, multi, scores),
+                copy.sets_keyboard(m) if scores and m.scoring.sets_only() else None,
                 prio=0, ttl=STALE,
                 ref={"kind": "go", "m": m.id, "q": m.queued_seq, "p": pid}))
 
