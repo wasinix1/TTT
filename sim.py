@@ -1445,6 +1445,44 @@ def test_seat_now_moves_to_the_front():
     shutil.rmtree(d)
 
 
+def test_drag_reorders_the_line():
+    print("\n[Dragging on Up next puts a match where it was dropped, and Undo puts it back]")
+    app, d = fresh()
+    solo_field(app, 6)
+    f = app.act("admin", "add_format", {"kind": "groups", "name": "Solo",
+        "config": {"n_groups": 1, "then_ko": False},
+        "entrant_ids": entrant_ids(app)})["format_id"]
+    app.act("admin", "start_format", {"id": f})
+    s = app.store
+    line = lambda: [r["id"] for b in app.state("admin")["board"] for r in b["up"]]
+    before = line()
+    check(len(before) >= 4, "a line long enough to rearrange")
+    # the third one up to second: nobody free, so nothing is seated by it
+    mv = before[2]
+    out = app.act("admin", "queue_move", {"match_id": mv, "before": before[1]})
+    want = [before[0], mv, before[1]] + before[3:]
+    check(line() == want, "it lands exactly where it was dropped")
+    check(all(r.get("deferred", 0) <= 0 for b in app.state("admin")["board"] for r in b["up"]),
+          "nothing is marked put back by it")
+    seq = s.seq
+    app.act("admin", "queue_move", {"match_id": mv, "before": before[1]})
+    check(s.seq == seq, "dropping it where it already is writes nothing")
+    app.act("admin", "queue_move", {"match_id": before[0]})
+    check(line() == want[1:] + [before[0]], "no target sends it to the end")
+    app.act("admin", "queue_move", {"match_id": before[0], "before": want[1]})
+    app.act("admin", "queue_move", {"match_id": mv, "restore": out["was"]})
+    check(line() == before, "Undo puts the line back exactly as it was")
+    try:
+        app.act("referee", "queue_move", {"match_id": before[0], "before": before[2]})
+        check(False, "a referee cannot reorder the line")
+    except PermissionError:
+        check(True, "a referee cannot reorder the line")
+    drain(app)
+    check(all(m.status == "done" for m in s.matches.values() if m.format_id == f),
+          "and every match still gets played")
+    shutil.rmtree(d)
+
+
 def test_undo_unwinds_a_bracket():
     print("\n[undoing a result takes back what it decided]")
     app, d = fresh()
@@ -4244,6 +4282,7 @@ if __name__ == "__main__":
     test_put_back_frees_the_table()
     test_put_back_comes_round_again()
     test_seat_now_moves_to_the_front()
+    test_drag_reorders_the_line()
     test_undo_unwinds_a_bracket()
     test_correcting_a_result_in_place()
     test_housekeeping()
