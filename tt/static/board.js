@@ -19,11 +19,11 @@ function colsFor(n, multi) {
 
 function when(r) {
   const x = (r.elsewhere || [])[0];
-  if (x) return `${x.name} playing in ${x.cup || 'another cup'}`;
-  if (r.blocked) return 'still playing';
-  if (r.on_deck) return 'get ready';
+  if (x) return `${x.name} spielt gerade${x.cup ? ' im ' + x.cup : ' woanders'}`;
+  if (r.blocked) return 'spielt noch';
+  if (r.on_deck) return 'gleich';
   if (r.eta_min == null) return '';
-  return 'circa! in ' + r.eta_min + 'min.';
+  return 'ca. ' + r.eta_min + ' Min.';
 }
 
 /* v2: rows are bigger, so how many fit is measured after layout rather than
@@ -52,7 +52,7 @@ function fit() {
     const more = document.createElement('div');
     more.className = 'q more';
     (cols[c] || cols[cols.length - 1]).appendChild(more);
-    const label = () => { more.innerHTML = `<span class="n"></span><span class="w">and ${total - shown} more</span>`; };
+    const label = () => { more.innerHTML = `<span class="n"></span><span class="w">und ${total - shown} weitere</span>`; };
     label();
     while (shown > 0 && more.getBoundingClientRect().bottom > bottom + 1) {
       rows[--shown].remove();
@@ -66,11 +66,11 @@ function tick() { const d = new Date(); $('sub').textContent = d.getHours() + ':
 setInterval(tick, 15000);
 
 function render(S) {
-  $('title').textContent = S.event.name || 'Coming up';
+  $('title').textContent = S.event.name || '';
   const bs = (S.board || []);
   tick();
   if (!bs.length) {
-    $('cups').innerHTML = `<div class="cup"><h2>Nothing running yet</h2></div>`;
+    $('cups').innerHTML = `<div class="cup"><h2>Noch läuft nichts</h2></div>`;
     $('note').textContent = '';
     return;
   }
@@ -92,7 +92,7 @@ function render(S) {
       <div class="t">${late(m) ? 'Ergebnis eintragen!' : m.challenge ? 'Forderung' : 'Jetzt'}</div>
       <div class="p"><span>${esc(nm(m.a))}</span><span>${esc(nm(m.b))}</span></div></div>
       <div class="no" aria-label="Tisch ${m.table}">${m.table}</div></div>`).join('')
-      || `<div class="now idle"><div class="t">&nbsp;</div><div class="p">No match on yet</div></div>`;
+      || `<div class="now idle"><div class="t">&nbsp;</div><div class="p">Noch kein Spiel</div></div>`;
     const rows = b.up.map(r => `
       <div class="q ${r.on_deck ? 'ondeck' : ''}" data-r>
         <span class="n">${r.position}</span>
@@ -100,17 +100,17 @@ function render(S) {
         ${when(r) ? `<span class="e when">${esc(when(r))}</span>` : ''}
       </div>`).join('');
     return `<div class="cup">
-      <h2>${esc(cup ? cup.name : (S.event.name || 'Tonight'))}
+      <h2>${esc(cup ? cup.name : (S.event.name || 'Heute'))}
         <span>${esc(b.tables_label)}</span></h2>
       <div class="live" data-cols="${cols}" style="--cols:${cols}">${now}</div>
-      <div class="list" data-total="${b.total}" style="--qcols:${qcols}"><div class="col">${rows || '<div class="q"><span class="w" style="color:var(--ink-2)">Nobody waiting</span></div>'}</div>${'<div class="col"></div>'.repeat(qcols - 1)}</div>
+      <div class="list" data-total="${b.total}" style="--qcols:${qcols}"><div class="col">${rows || '<div class="q"><span class="w" style="color:var(--ink-2)">Niemand wartet</span></div>'}</div>${'<div class="col"></div>'.repeat(qcols - 1)}</div>
     </div>`;
   }).join('');
   fit();
   if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { last = -1; poll(); });
   const waiting = bs.reduce((n, b) => n + b.waiting, 0);
   const left = bs.reduce((n, b) => n + b.total, 0);
-  $('note').textContent = left ? `${left} still to play` + (waiting ? `, ${waiting} waiting` : '') : '';
+  $('note').textContent = left ? `noch ${left} ${left === 1 ? 'Spiel' : 'Spiele'}` + (waiting ? ` · ${waiting} warten` : '') : '';
   howTo(S, bs);
 }
 
