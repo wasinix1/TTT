@@ -4213,4 +4213,6 @@ if __name__ == "__main__":
     test_a_sandbox_needs_something_to_copy()
     import sim_telegram           # the Telegram layer, against a fake Bot API
     sim_telegram.run()
+    import sim_door               # the door, waiting lists, results, challenges
+    sim_door.run()
     print("\nall good\n")

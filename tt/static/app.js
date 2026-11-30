@@ -1425,6 +1425,7 @@ function summaryOf(kind, cfg) {
    one in a single reviewed commit. */
 
 let wiz = null;              // null = closed
+const AUTO_DEFAULT = 2;      // minutes an unanswered result waits, unless the cup says
 const WIZ_STEPS = ['Event', 'Cups', 'Tables', 'Review'];
 function openWizard() {
   // carry forward: last event's cups, their formats and the table layout
@@ -1439,7 +1440,11 @@ function openWizard() {
       max_entrants: c.max_entrants || '',
       kind: f ? f.kind : 'swiss',
       // what its players do for themselves comes along with the cup
-      self_checkin: c.self_checkin, player_scores: c.player_scores, score_auto_min: c.score_auto_min,
+      self_checkin: c.self_checkin, player_scores: c.player_scores,
+      // silence counts as yes (docs/plan-door-challenge-friction.md 3.1):
+      // a cup whose players enter results and that never said how long an
+      // unanswered one waits starts at two minutes. A cup that said keeps it
+      score_auto_min: c.score_auto_min == null && c.player_scores ? AUTO_DEFAULT : c.score_auto_min,
       void_after_min: c.void_after_min,
     };
   });
@@ -2731,6 +2736,8 @@ function tabLinks() {
     <div class="inline">
       <a href="/print?mode=checkin&token=${encodeURIComponent(S.keys.admin || '')}&base=${encodeURIComponent(base + '/')}" target="_blank"
         ><button>Poster for the hall</button></a>
+      ${S.cups.filter(c => cupRule(c, 'self_checkin')).map(c => `<a href="/print?mode=checkin&cup=${encodeURIComponent(c.id)}&token=${encodeURIComponent(S.keys.admin || '')}&base=${encodeURIComponent(base + '/')}" target="_blank"
+        ><button>Poster: ${esc(c.name)}</button></a>`).join('')}
       <span class="key">${base}/checkin?v=${esc(S.checkin_code || '')}</span>
     </div>` : `<p class="sub">Off for every cup. Switch it on per cup under Event → Players on their own.</p>`}
     ${why('Once the doors open, scanning the poster opens the phone page with tonight’s code. ' +
@@ -3334,7 +3341,12 @@ document.addEventListener('change', e => {
   if (e.target.dataset.cuprule) {
     const k = e.target.dataset.cuprule, cup = e.target.dataset.cup;
     const v = k === 'score_auto_min' || k === 'void_after_min' ? +e.target.value : e.target.checked;
-    api(cup ? 'update_cup' : 'event_meta', cup ? { id: cup, [k]: v } : { [k]: v });
+    const c = cup && S.cups.find(x => x.id === cup);
+    // switching own results on for a cup that never said how long to wait:
+    // silence counts as yes after two minutes, as in the wizard
+    const also = k === 'player_scores' && v && c && c.score_auto_min == null
+      ? { score_auto_min: AUTO_DEFAULT } : {};
+    api(cup ? 'update_cup' : 'event_meta', cup ? { id: cup, [k]: v, ...also } : { [k]: v });
     return;
   }
   // selects commit the moment they change — there is nothing to finish typing

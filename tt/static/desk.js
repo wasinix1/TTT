@@ -841,7 +841,9 @@ function render() {
       ${strip}
       <div class="dirl"><button class="link${V.view === 'dir' ? ' on' : ''}" data-dir="1">Club directory · ${D.people.length}</button>${
         D.self_checkin && !SIMQ ? ` <a class="link" target="_blank" title="Players scan it to check in, take breaks and enter results"
-          href="/print?mode=checkin&token=${encodeURIComponent(TOKEN)}&base=${encodeURIComponent(location.origin + '/')}">Poster for the hall ↗</a>` : ''}</div>
+          href="/print?mode=checkin&token=${encodeURIComponent(TOKEN)}&base=${encodeURIComponent(location.origin + '/')}">Poster for the hall ↗</a>` : ''}${
+        SIMQ ? '' : (D.poster_cups || []).map(c => ` <a class="link" target="_blank" title="Opens the phone straight on ${esc(c.name)}"
+          href="/print?mode=checkin&cup=${encodeURIComponent(c.id)}&token=${encodeURIComponent(TOKEN)}&base=${encodeURIComponent(location.origin + '/')}">Poster: ${esc(c.name)} ↗</a>`).join('')}</div>
     </div>`;
   let body;
   if (!n) body = `<p class="fatal">No cups yet. Set the event up in the console first.</p>`;

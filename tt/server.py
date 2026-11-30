@@ -474,6 +474,8 @@ class App:
                 "activity": self.activity(40),
                 # the poster for the hall is there while players act at all
                 "self_checkin": bool(self.self_run_cups()),
+                # a door poster of its own for each cup players check into
+                "poster_cups": [{"id": c.id, "name": c.name} for c in self.checkin_cups()],
                 "checkin_code": self.checkin_code(),
             }
 
@@ -2775,8 +2777,11 @@ class Handler(BaseHTTPRequestHandler):
         # for the evening (tt/static/mobile.js)
         if path == "/checkin":
             v = re.sub(r"[^A-Za-z0-9_-]", "", q.get("v", [""])[0])[:20]
+            # a cup's own poster names the cup, so the phone opens straight
+            # on its form (docs/plan-door-challenge-friction.md 1a)
+            c = re.sub(r"[^A-Za-z0-9_-]", "", q.get("c", [""])[0])[:20]
             self.send_response(302)
-            self.send_header("Location", "/?v=" + v if v else "/")
+            self.send_header("Location", ("/?v=" + v + ("&c=" + c if c else "")) if v else "/")
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
@@ -3027,6 +3032,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.app.role_for(self._token(q)) not in ("admin", "door"):
                 return self._send(403, "the check-in poster needs the admin or door link",
                                   "text/plain")
+            cup = self.app.store.cups.get(q.get("cup", [""])[0] or "")
+            if cup:
+                return self._cup_poster(cup, base)
             base = base.rstrip("/") + "/checkin?v=" + self.app.checkin_code() if base else ""
         ts = self.app.store.starts_at_ts()
         when = time.strftime("%A %d %B · %H:%M", time.localtime(ts)) if ts else ""
@@ -3069,6 +3077,62 @@ class Handler(BaseHTTPRequestHandler):
 <p>{lead}</p>
 {detail}
 {qr}<div class="url">{"" if (checkin and qr) else base.replace('https://','')}</div></div>"""
+        self._send(200, html, "text/html; charset=utf-8")
+
+    def _cup_poster(self, cup, base):
+        """One cup's own door poster (docs/plan-door-challenge-friction.md
+        1a): portrait A4 in the paint language, the cup's name, a big QR code
+        that opens the phone straight on this cup's form, and three steps.
+        Only reached by somebody holding the admin or door key: the code on
+        it is tonight's venue code."""
+        from urllib.parse import quote
+        from html import escape
+        url = (base.rstrip("/") + "/checkin?v=" + self.app.checkin_code()
+               + "&c=" + quote(cup.id)) if base else ""
+        try:
+            import segno  # noqa
+            has_qr = True
+        except ImportError:
+            has_qr = False
+        qr = (f'<img class="qr" src="/api/qr.svg?u={quote(url, safe="")}" alt="QR code">'
+              if has_qr and url else
+              f'<div class="url">{escape(url.replace("https://", ""))}</div>')
+        pair = cup.entry == "pair"
+        steps = ["Scannen",
+                 ("Angemeldet? Namen tippen. Neu? Beide Namen eintragen." if pair else
+                  "Angemeldet? Namen tippen. Neu? Vor- und Nachnamen eintragen."),
+                 ("Fertig \u2014 die Wand ruft euch auf." if pair else
+                  "Fertig \u2014 die Wand ruft dich auf.")]
+        full = ("Voll? Ihr kommt automatisch auf die Warteliste." if pair else
+                "Voll? Du kommst automatisch auf die Warteliste.")
+        ev = escape(self.app.store.event.get("name") or "")
+        html = f"""<!doctype html><meta charset="utf-8">
+<title>{escape(cup.name)}</title>
+<link rel="stylesheet" href="/static/fonts.css">
+<style>
+ @page{{size:A4 portrait;margin:0}}
+ *{{box-sizing:border-box}}
+ html,body{{margin:0;background:#EDE6DB;color:#1B1B1B}}
+ body{{font-family:"Archivo",ui-sans-serif,system-ui,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+ .sheet{{width:210mm;min-height:297mm;margin:0 auto;padding:18mm 16mm;display:flex;flex-direction:column;gap:8mm}}
+ .ev{{font:700 14pt/1 "Archivo",sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#5B5750;margin:0}}
+ h1{{font:800 54pt/.92 "Syne",sans-serif;letter-spacing:-.04em;margin:0;border-top:3mm solid #1B1B1B;padding-top:6mm}}
+ h1 i{{font-style:normal;color:#E8262A}}
+ .qr{{width:120mm;height:120mm;align-self:center;background:#F5F0E8;padding:5mm}}
+ .url{{font:700 18pt/1.2 "Syne",sans-serif;color:#E8262A;word-break:break-all;align-self:center}}
+ ol{{margin:0;padding:0;list-style:none;display:grid;gap:5mm;counter-reset:s}}
+ li{{counter-increment:s;display:grid;grid-template-columns:16mm 1fr;align-items:baseline;font:600 19pt/1.2 "Archivo",sans-serif}}
+ li::before{{content:counter(s);font:800 30pt/1 "Syne",sans-serif;color:#E8262A}}
+ .full{{margin-top:auto;font:700 16pt/1.25 "Archivo",sans-serif;border-top:.6mm solid rgba(27,27,27,.25);padding-top:5mm}}
+ @media screen{{.sheet{{box-shadow:0 0 0 1px rgba(27,27,27,.13)}}}}
+</style>
+<div class="sheet">
+ <p class="ev">{ev}</p>
+ <h1>{escape(cup.name)}<i>.</i></h1>
+ {qr}
+ <ol>{"".join(f"<li>{escape(x)}</li>" for x in steps)}</ol>
+ <p class="full">{escape(full)}</p>
+</div>"""
         self._send(200, html, "text/html; charset=utf-8")
 
     def _static(self, rel):

@@ -363,11 +363,16 @@ const store = {
    object with the same four calls as window.TTT_IO. */
 
 let venue = '';
+// a cup's own poster (/checkin?v=…&c=<cup>): open straight on that cup's
+// form, once, for this scan — the next visit is an ordinary one
+let posterCup = '';
 if (!SIM) try {
   const u = new URL(location.href), v = u.searchParams.get('v');
   if (v) {
     localStorage.setItem(VENUE_KEY, JSON.stringify(v));
+    posterCup = (u.searchParams.get('c') || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 20);
     u.searchParams.delete('v');
+    u.searchParams.delete('c');
     history.replaceState(null, '', u.pathname + u.search + u.hash);
   }
   venue = JSON.parse(localStorage.getItem(VENUE_KEY) || '""') || '';
@@ -1616,6 +1621,8 @@ function checkinBlock(qq) {
   const mine = savedRegs().filter(x => (ui.ciMine || {})[x.token] === 'pending');
   const found = qq.length >= 2 && ui.ciQ === qq ? (ui.ciFound || []) : [];
   const cupSel = ui.ciCup && cups.find(c => c.id === ui.ciCup) ? ui.ciCup : cups[0].id;
+  // came from that cup's own poster: no choosing, its form straight away
+  const locked = ui.ciLock && cupSel === ui.ciCup;
   const pair = (cups.find(c => c.id === cupSel) || {}).entry === 'pair';
   const kind = ui.ciKind === 'seeking' ? 'seeking' : 'pair';
   return {
@@ -1626,7 +1633,7 @@ function checkinBlock(qq) {
       <b>${esc(r.name)}<small>${esc(L.ciRegRow(r.cup))}</small></b>
       <span class="s micro red">${esc(L.ciTap)}</span></button>`).join(''),
     form: `<div class="ci"><h4>${esc(L.ciH)}</h4><p class="note">${esc(L.ciP)} ${esc(L.ciReg)}</p>
-      ${cups.length > 1 ? `<div class="seg" style="grid-template-columns:repeat(${cups.length},1fr)">${cups.map(c =>
+      ${cups.length > 1 && !locked ? `<div class="seg" style="grid-template-columns:repeat(${cups.length},1fr)">${cups.map(c =>
         `<button type="button" class="${c.id === cupSel ? 'on' : ''}" data-act="ci-cup" data-cup="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>` : ''}
       <input class="in1" id="ci-name" data-ui="ci-name" value="${esc(ui.ciName || '')}" placeholder="${esc(L.ciName)}" autocomplete="name" autocapitalize="words">
       ${pair ? `<div class="seg"><button type="button" class="${kind === 'pair' ? 'on' : ''}" data-act="ci-kind" data-kind="pair">${esc(L.ciPairK)}</button>
@@ -1887,7 +1894,7 @@ document.addEventListener('click', async e => {
   if (a === 'me') return openPicker();
   if (a === 'pick') return pick(d.p, b);
   if (a === 'not-me') return forget();
-  if (a === 'ci-cup') { ui.ciCup = d.cup; $('names').innerHTML = pickerRows($('find').value); return; }
+  if (a === 'ci-cup') { ui.ciCup = d.cup; ui.ciLock = false; $('names').innerHTML = pickerRows($('find').value); return; }
   if (a === 'checkin-reg') return void checkin({ registration_id: d.id });
   if (a === 'checkin-mine') return void checkin({ token: d.token });
   if (a === 'ci-kind') { ui.ciKind = d.kind; $('names').innerHTML = pickerRows($('find').value); return; }
@@ -1964,6 +1971,13 @@ function start() {
     // a name from another evening is not this evening's
     if (SHELL === 'web' && me && S && S.event && me.event && me.event !== (S.event.id || '')) { me = null; store.del(ME_KEY); render(); }
     else if (SHELL === 'web' && me && !me.key && myPlayer()) claimKey(me.player);
+    // scanned a cup's own poster and not anybody here yet: its form, open
+    if (SHELL === 'web' && posterCup && !(me && me.key) && P
+        && (P.checkin || []).some(c => c.id === posterCup)) {
+      ui.ciCup = posterCup; ui.ciLock = true;
+      openPicker();
+    }
+    posterCup = '';
   });
   IO.listen(load);
   pushInit();
