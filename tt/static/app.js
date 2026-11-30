@@ -1465,6 +1465,7 @@ function openWizard() {
       // unanswered one waits starts at two minutes. A cup that said keeps it
       score_auto_min: c.score_auto_min == null && c.player_scores ? AUTO_DEFAULT : c.score_auto_min,
       void_after_min: c.void_after_min, hold_min: c.hold_min,
+      challenges: c.challenges, challenge_auto: c.challenge_auto,
     };
   });
   if (!cups.length) {
@@ -2063,6 +2064,13 @@ function selfRunSection() {
     // a cup with a limit: how long an entry from home holds its place
     // after the start, before the waiting list gets it (plan 1b)
     const hold = c && c.max_entrants ? (c.hold_min == null ? 15 : +c.hold_min) : null;
+    // open play: Fordern (plan 2) — off unless switched on, and whether a
+    // challenge needs an answer or is simply accepted
+    const ch = f && f.kind === 'open_play' && (f.config || {}).mode !== 'scramble' ? `
+      <span class="sub" style="grid-column:1/4">Players may challenge each other (Fordern)
+        <label class="pick" style="display:inline-flex;margin-left:12px"><input type="checkbox" data-cuprule="challenges" data-cup="${esc(id)}" ${c.challenges ? 'checked' : ''}></label>
+        ${c.challenges ? `<label style="margin-left:12px"><input type="checkbox" data-cuprule="challenge_auto" data-cup="${esc(id)}" ${c.challenge_auto ? 'checked' : ''}> always accepted</label>` : ''}</span>
+      <span></span>` : '';
     const held = hold == null ? '' : `
       <span class="sub" style="grid-column:1/4">Entries not checked in by the start lose their place</span>
       <select data-cuprule="hold_min" data-cup="${esc(id)}">${[0, 5, 10, 15, 30, 45, 60].map(n =>
@@ -2072,7 +2080,7 @@ function selfRunSection() {
       ${c ? box('self_checkin', rule(c, 'self_checkin')) : '<span class="sub">—</span>'}
       ${box('player_scores', sc)}
       <select data-cuprule="score_auto_min" data-cup="${esc(id)}" ${sc ? '' : 'disabled'}>${[0, 2, 3, 5, 10].map(n =>
-        `<option value="${n}" ${n === auto ? 'selected' : ''}>${n ? 'after ' + n + ' min' : 'waits'}</option>`).join('')}</select>${none}${held}</div>`;
+        `<option value="${n}" ${n === auto ? 'selected' : ''}>${n ? 'after ' + n + ' min' : 'waits'}</option>`).join('')}</select>${none}${ch}${held}</div>`;
   };
   return sblock('Players on their own',
     'Per cup: whether people check themselves in from their phone, enter their own results, and how long a result nobody answers waits.',
@@ -3612,6 +3620,7 @@ document.addEventListener('click', async e => {
         max_entrants: c.max_entrants,
         self_checkin: c.self_checkin, player_scores: c.player_scores, score_auto_min: c.score_auto_min,
         void_after_min: c.void_after_min, hold_min: c.hold_min,
+        challenges: c.challenges, challenge_auto: c.challenge_auto,
         kind: c.kind || '',
         config: c.kind ? formatConfig('w' + i + '_', c.kind) : {},
       })),

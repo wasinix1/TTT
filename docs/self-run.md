@@ -203,6 +203,92 @@ A newer call replaces the older one on the lock screen.
   match (where they enter results). The QR code (if `segno` is installed) is
   the poster's, when the wall was opened from Links.
 
+## A cup's own poster
+
+Links and the desk also print one poster per cup that players check into
+(*Poster: Doppel*): portrait A4, the cup's name, a big QR code and three
+steps. Its code is `/checkin?v=<code>&c=<cup>`, which opens the phone page
+straight on that cup's check-in form. Once the doors are open, the wall's
+strip adds how full each such cup with a limit is: *Doppel: 14 von 16 ·
+Warteliste 2*.
+
+## Waiting lists
+
+A cup with a limit no longer turns anybody away. There are two lists, and
+neither holds a place:
+
+| | pre list (`prewait`) | live list (`waitlist`) |
+|---|---|---|
+| written by | the sign-up from home or Telegram, while the cup is full | a phone holding tonight's code, or the desk |
+| moves up into | an ordinary entry, still to check in — **before the doors only** | the cup itself, at once — **the only way in once the doors are open** |
+
+- Order is who was put at the back of the list first. Somebody on the pre
+  list who checks in at the hall keeps their place on the live list; a
+  walk-in goes behind them.
+- Moving up is worked out after every action and every few seconds, like
+  the queue, and writes ordinary events, so undo and the log work.
+- Somebody looking for a partner moves up only together with a partner. A
+  lone one keeps first place while pairs behind move past.
+- **Hold time.** An entry from home holds its place until 15 minutes after
+  the start (or after the doors, if they opened later); Setup → Players on
+  their own has it per cup, with *never*. After that, entries nobody checked
+  in lapse and the live list takes their places. A lapsed entry that turns
+  up goes on the back of the live list. Only cups with a limit lapse
+  anybody. The desk's *Nicht Erschienene freigeben* does the same at once.
+- **Going home and coming back** to a cup that filled meanwhile is the back
+  of the live list, with the entry you had.
+- Who somebody on the live list is gets settled when they join it, at the
+  door, so their phone holds a key, can turn on calls, and hears *Ihr seid
+  drin* (push or Telegram) when they move up. When only the desk can say
+  who is who, the entry waits for the desk.
+- The desk shows the live list with *Reinnehmen* (in now, over the limit),
+  the pre list, and offers a walk-in to a full cup *Put on the waiting list*
+  or *Trotzdem rein*.
+
+## One tap to report
+
+A format can ask for **sets only** (Setup → the format → Results). The score
+pad is then the possible results, your sets first — *2:0 · 2:1 · 1:2 · 0:2*
+for best of 3 — one tap each, with *Punkte nachtragen* a link away. Telegram's
+table call carries the same buttons, and a typed *2:1* counts. The console
+has them on the table card.
+
+A result like that is stored as one `[1, 0]` or `[0, 1]` per set. No real
+game ends 1:0, so it is unmistakable (`models.is_sets`), and the winner, set
+difference and the two sides agreeing work exactly as for points. Standings
+in a sets cup never use points, even where somebody entered them.
+
+A new cup whose players enter results waits **2 minutes** for an answer
+before a result counts (the wizard, and switching *Own results* on, start
+there unless the cup already said).
+
+## From the lock screen
+
+- Once a match has run about as long as matches take tonight, both sides
+  get one push: *Tisch 2 — wie ist's ausgegangen?* It opens the page
+  straight on the score pad.
+- On Android, the other side's result carries **Stimmt**, *Gleich bist du
+  dran* carries **Pause**, and a challenge carries **Annehmen / Nein**. The
+  service worker sends them with the phone's own key, which travels in the
+  push (encrypted to that phone). iPhones show no buttons; the tap opens the
+  page.
+
+## Fordern
+
+In an open-play cup (pairs or singles) that switches it on (Setup → Players
+on their own), one entry may challenge another to be its next opponent:
+
+- On the phone under *Fordern*, a list of who you can challenge. The other
+  side is asked on their phone, as a push with *Annehmen / Nein*, or in
+  Telegram. Ten minutes without an answer is a no. *Always accepted* skips
+  the question.
+- An accepted challenge fixes the opponent, never the place in the line: it
+  is seated when one of the two would be the next to play anyway and the
+  other is free. Otherwise both play as usual and the challenge waits.
+- One challenge per entry at a time, either way round; not the opponent you
+  just played. The challenger can call off an open one, either side an
+  accepted one. Going home ends it. The wall marks it *fordert* / *Forderung*.
+
 ## What it does not do
 
 - **Checking in to a draw that has started.** A cup can allow checking in,

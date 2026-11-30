@@ -32,6 +32,7 @@ def button(text, data):
 _FIXED = {
     "Final": "Finale", "Semi-final": "Halbfinale", "Quarter-final": "Viertelfinale",
     "Third place": "Spiel um Platz 3", "Scramble doubles": "Zufallsdoppel",
+    "Challenge": "Forderung",
     "Open play": "", "Swiss": "", "Manual": "", "Manual entry": "",
 }
 _PATTERNS = [
@@ -312,6 +313,26 @@ def promoted(app, r, cup):
           " sonst geht der Platz weiter." if hold else "")
     return (f"🎉 <b>Ein Platz ist frei: ihr seid angemeldet für {name}</b>{when}.\n"
             f"Kommt vorbei und checkt am Eingang ein.{by}")
+
+
+def challenge(app, c):
+    """Fordern: somebody wants to play you next. Silence is a no."""
+    s = app.store
+    text = (f"⚔️ <b>{esc(s.entrant_name(c['from']))} fordern euch</b>\n"
+            "Als nächstes Spiel — sobald ihr in der Reihe dran seid. "
+            "Keine Antwort in 10 Minuten heißt nein.")
+    return text, [[button("Annehmen", f"f+:{c['id']}"), button("Nein", f"f-:{c['id']}")]]
+
+
+CHALLENGE_SETTLED = {
+    "accepted": "⚔️ Angenommen — ihr spielt als Nächstes gegeneinander, sobald ihr dran seid.",
+    "on": "⚔️ Angenommen — ihr spielt gerade gegeneinander.",
+    "played": "⚔️ Gespielt.",
+    "declined": "Abgelehnt.",
+    "expired": "Keine Antwort — die Forderung ist verfallen.",
+    "withdrawn": "Zurückgezogen.",
+    "gone": "Erledigt.",
+}
 
 
 def thanks(app, ents):
@@ -977,6 +998,14 @@ class Conversation:
         # results
         if verb in ("k+", "k-"):
             return self.on_claim_answer(uid, int(arg or 0), verb == "k+", mid)
+        if verb in ("f+", "f-"):
+            pid = self._person(uid)
+            if not pid:
+                return "Das ist nicht eure Forderung."
+            r = self.bot.system("challenge_answer", {"person_id": pid, "id": int(arg or 0),
+                                                     "yes": verb == "f+"})
+            self.bot.changed()
+            return {"accepted": "Angenommen ⚔️", "declined": "Abgelehnt"}.get(r["state"], "Erledigt")
         if verb == "ks":
             # one tap on a result in a cup that asks for sets
             try:

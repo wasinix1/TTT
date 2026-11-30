@@ -100,6 +100,9 @@ class Store:
         # opened them: open until the other side agrees, disputes, or time
         # runs out (tt/play.py)
         self.claims: dict[int, dict] = {}
+        # challenges in open play, by the seq that opened them (plan 2)
+        self.challenges: dict[int, dict] = {}
+        self.doors_ts = None         # when the doors were last opened by hand
         self.event: dict = dict(BLANK_EVENT)
         self.seq = 0
         self.version = 0             # bumped on every applied event, for polling
@@ -299,6 +302,10 @@ class Store:
 
     def _ev_event_meta(self, p, seq):
         self.event.update(p)
+        if p.get("phase_pin") in CONSOLE_PHASES:
+            # when the doors were opened by hand: an entry's hold time never
+            # runs out before anybody could check in (hold_ts)
+            self.doors_ts = self._now
 
     def _ev_person_add(self, p, seq):
         self.people[p["id"]] = Person(
@@ -437,7 +444,7 @@ class Store:
     CUP_FIELDS = ("name", "blurb", "entry", "registration", "format_id", "max_entrants")
     # what players may do for themselves: None means "as the default"
     CUP_RULES = ("self_checkin", "player_scores", "score_auto_min", "void_after_min",
-                 "hold_min")
+                 "hold_min", "challenges", "challenge_auto")
 
     def _ev_cup_add(self, p, seq):
         c = Cup(id=p["id"], name=p.get("name") or "Cup")
@@ -557,6 +564,8 @@ class Store:
         self.registrations = {}
         self.registration_order = []
         self.claims = {}
+        self.challenges = {}
+        self.doors_ts = None
         for c in self.cups.values():
             c.format_id = None          # the formats it pointed at are gone
         if not p.get("keep_cups", True):
@@ -824,6 +833,61 @@ class Store:
         if c and (c["state"] == "open" or p.get("force")):
             c["state"] = p["state"]
             c["closed_ts"] = self._now
+
+    # ---------------------------------------------------------- challenges
+
+    CHALLENGE_TTL = 10 * 60      # an unanswered challenge is a no after this
+
+    def _ev_challenge_open(self, p, seq):
+        """One entry asking another to be its next opponent (plan 2). The
+        state is open until answered; `accepted` already for a cup where
+        every challenge is."""
+        self.challenges[seq] = {
+            "id": seq, "from": p["from"], "to": p["to"], "format_id": p["format_id"],
+            "ts": self._now, "state": "accepted" if p.get("accepted") else "open",
+            "answered_ts": self._now if p.get("accepted") else None}
+
+    def _ev_challenge_answer(self, p, seq):
+        c = self.challenges.get(int(p["id"]))
+        if not c:
+            return
+        if p.get("state") == "withdrawn":
+            if c["state"] in ("open", "accepted"):
+                c["state"] = "withdrawn"
+                c["answered_ts"] = self._now
+            return
+        if c["state"] == "open":
+            c["state"] = "accepted" if p.get("yes") else "declined"
+            c["answered_ts"] = self._now
+
+    def challenge_state(self, c, now=None):
+        """Where a challenge stands, derived: open | accepted | on (its match
+        is on a table) | played | declined | expired | withdrawn | gone (one
+        side went home). Silence is a no: an open one expires on its own."""
+        st = c["state"]
+        if st in ("declined", "withdrawn"):
+            return st
+        for m in self.matches.values():
+            if m.meta.get("challenge") == c["id"]:
+                if m.status == "done":
+                    return "played"
+                if m.status == "live":
+                    return "on"
+        if not (self.entrants.get(c["from"]) and self.entrants[c["from"]].active
+                and self.entrants.get(c["to"]) and self.entrants[c["to"]].active):
+            return "gone"
+        f = self.formats.get(c["format_id"])
+        if not f or f.status != "running":
+            return "gone"
+        if st == "open" and (now if now is not None else self.clock()) - c["ts"] >= self.CHALLENGE_TTL:
+            return "expired"
+        return st
+
+    def active_challenges(self, format_id=None, now=None):
+        """Challenges still to be played or answered."""
+        return [c for c in self.challenges.values()
+                if (format_id is None or c["format_id"] == format_id)
+                and self.challenge_state(c, now) in ("open", "accepted", "on")]
 
     def open_claims(self, m):
         """The reports still standing for this match as it is now — a match
@@ -1115,7 +1179,8 @@ class Store:
         if start is None:
             return None
         n = self.HOLD_MIN if cup.hold_min is None else int(cup.hold_min or 0)
-        return start + n * 60 if n > 0 else None
+        # counted from the start, or from the doors if they opened later
+        return max(start, self.doors_ts or 0) + n * 60 if n > 0 else None
 
     def cup_taken(self, cup_id, plus_seeker=False):
         """How many places in a cup are spoken for: everyone in its pool and

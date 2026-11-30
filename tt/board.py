@@ -110,7 +110,8 @@ def cup_board(store, cup_id, app):
         if m and store.cup_key(store.formats.get(m.format_id)) == cup_id:
             now.append({"kind": "playing", "id": m.id, "table": n,
                         "a": app.side_name(m, "a"), "b": app.side_name(m, "b"),
-                        "label": m.label, "started_ts": m.started_ts})
+                        "label": m.label, "started_ts": m.started_ts,
+                        "challenge": bool(m.meta.get("challenge"))})
 
     rows = []
     # scheduled fixtures first — they outrank open play for a table, so they
@@ -151,6 +152,8 @@ def cup_board(store, cup_id, app):
                     "a": meta.get("name_a") or store.entrant_name(ents[0]),
                     "b": meta.get("name_b") or store.entrant_name(ents[1]),
                     "label": f.name, "blocked": False, "elsewhere": [],
+                    # an accepted challenge (plan 2): the wall says so
+                    "challenge": bool(meta.get("challenge")),
                 })
                 qs = [q for q in qs if q.entrant_id not in ents]
         for q in qs:

@@ -1,5 +1,9 @@
 # Plan: the door, the challenge, and less phone
 
+> **Status:** phases 0–3 are built (how they behave: `docs/self-run.md`;
+> tests: `sim_door.py`). Phase 4, table stickers, is not. See *As built*
+> at the end for where the build decided something the plan left open.
+
 Three items from the list, planned against what the code already does.
 
 1. Poster at the entrance for registering and checking in to the doubles cup, with a waiting list when it is full.
@@ -312,3 +316,31 @@ the `telegram.py` pad, the console pad (it keeps points as an option).
    runs as open play pairs.
 4. **Sets only:** yes for the doubles cup. Set difference replaces point
    difference as the tiebreak.
+
+## As built
+
+Decided with the organiser while building:
+
+- A lone seeker at the head of the live list keeps first place; a pair
+  behind moves up past them when one place frees.
+- A lapsed entry that turns up, and a team coming back after going home to
+  a full cup, go to the back of the live list.
+- Joining the live list settles who somebody is at the door, so the move up
+  can reach their lock screen.
+- In a sets-only cup, points never decide a tie, even where entered.
+- *Pause* is on the get-ready call only; the table call has no button.
+- Challenges: a per-cup switch, off by default; one active per entry (open
+  or accepted); accepted ones do not lapse; the result reminder goes to both
+  sides.
+
+Decided in the build, within the plan:
+
+- `Cup.hold_min` (minutes after the start) instead of a `hold_until` clock
+  time, so it carries over to the next event; the default is 15. It counts
+  from the doors when they opened after the start, and only cups with a
+  limit lapse anybody.
+- A sets-only result is stored as `[1,0]`/`[0,1]` per set (see
+  `models.Scoring`), not as a new field.
+- Either side may call off an accepted challenge.
+- The Playwright tap count was run once (one tap from the notification to a
+  sent result); the suite's own guard is the tap ledger in `sim_door.py`.

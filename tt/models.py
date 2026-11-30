@@ -197,6 +197,11 @@ class Cup:
     # next event with the cup. Only a cup with a limit lapses anybody:
     # without one there is nothing to free.
     hold_min: Optional[int] = None
+    # Fordern (plan 2): in open play, one entry may challenge another to
+    # be its next opponent. Off unless the cup says so; `challenge_auto`
+    # makes every challenge accepted without asking, for a friendly night.
+    challenges: Optional[bool] = None
+    challenge_auto: Optional[bool] = None
 
     def to_dict(self):
         return asdict(self)

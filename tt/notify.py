@@ -143,7 +143,26 @@ def plan(app, ok_chats, now):
 
     out += _reminders(app, ok_chats, now)
     out += _promoted(app, ok_chats, now)
+    out += _challenges(app, reach, now)
     out += _thanks(app, reach)
+    return out
+
+
+def _challenges(app, reach, now):
+    """Fordern (plan 2): the challenged side is asked, with two buttons,
+    while the challenge is open. The message turns into the answer."""
+    s = app.store
+    out = []
+    for c in s.challenges.values():
+        if s.challenge_state(c, now) != "open":
+            continue
+        e = s.entrants.get(c["to"])
+        for pid in (e.player_ids if e else []):
+            chat = reach.get(pid)
+            if chat:
+                text, kb = copy.challenge(app, c)
+                out.append(_notice(f"ch:{c['id']}:{chat}", chat, text, kb, prio=0,
+                                   ttl=s.CHALLENGE_TTL, ref={"kind": "challenge", "c": c["id"]}))
     return out
 
 
@@ -266,6 +285,14 @@ def settle(app, open_rows, ok_chats):
                 "chat_id": row["chat"], "message_id": row["message_id"],
                 "text": copy.SETTLED.get(c["state"] if c else "stale", "Erledigt."),
                 "parse_mode": "HTML"}})
+        elif kind == "challenge":
+            c = s.challenges.get(ref.get("c"))
+            st = s.challenge_state(c) if c else "gone"
+            if st == "open":
+                continue
+            out.append({"row": row, "method": "editMessageText", "params": {
+                "chat_id": row["chat"], "message_id": row["message_id"],
+                "text": copy.CHALLENGE_SETTLED.get(st, "Erledigt."), "parse_mode": "HTML"}})
         elif kind == "next":
             if playing is None:
                 playing, waiting = _chats_now(app, ok_chats)
@@ -289,4 +316,7 @@ def still_true(app, ref):
     if kind == "next":
         e = s.entrants.get(ref.get("e"))
         return bool(e) and app.entrant_status(e) in ("waiting", "drawn")
+    if kind == "challenge":
+        c = s.challenges.get(ref.get("c"))
+        return bool(c) and s.challenge_state(c) == "open"
     return True

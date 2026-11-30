@@ -725,6 +725,29 @@ class OpenPlay(Format):
             return w_rematch * meets.get(frozenset((a.entrant_id, b.entrant_id)), 0)
 
         found = anchor_pair(entries, dist, tol, penalty)
+        # Fordern (plan 2): an accepted challenge fixes the opponent, never
+        # the place in the line. It is seated when one of the two is where
+        # the anchor is — the longest waiter, or whoever is first to have
+        # anybody to play — and the other is free; otherwise the anchor
+        # plays as ever and the challenge waits for the next turn. No
+        # tolerance and no rematch penalty: they asked for this opponent.
+        ch = self.challenge_pairs(store)
+        if ch:
+            at = {q.entrant_id: i for i, q in enumerate(entries)}
+            upto = at[found[0].entrant_id] if found else -1
+            best = None
+            for cid, (x, y) in ch.items():
+                if x in at and y in at:
+                    i = min(at[x], at[y])
+                    if i <= upto and (best is None or i < best[0]):
+                        best = (i, cid, x, y)
+            if best:
+                _, cid, x, y = best
+                return Proposal(self.id, create=dict(
+                    format_id=self.id, entrant_a=x, entrant_b=y,
+                    label="Challenge", meta={"phase": "open", "challenge": cid},
+                    scoring=self.scoring().to_dict(),
+                ), entrants=[x, y])
         if not found:
             return None
         a, b = found
@@ -733,6 +756,13 @@ class OpenPlay(Format):
             label="Open play", meta={"phase": "open"},
             scoring=self.scoring().to_dict(),
         ), entrants=[a.entrant_id, b.entrant_id])
+
+    def challenge_pairs(self, store):
+        """Accepted challenges in this draw still to be seated: id -> (from, to)."""
+        if self.mode() == "scramble" or not getattr(store, "challenges", None):
+            return {}
+        return {c["id"]: (c["from"], c["to"]) for c in store.active_challenges(self.id)
+                if store.challenge_state(c) == "accepted"}
 
     # -- scramble doubles: four solo entrants, partners assigned on the spot
     def _scramble(self, store, entries, force=False):

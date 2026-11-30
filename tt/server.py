@@ -1351,6 +1351,120 @@ class App:
                               **{k: p[k] for k in ("same_as", "other", "name", "partner_name")
                                  if k in p}})
 
+    # --------------------------------------------------------- Fordern
+    #
+    # docs/plan-door-challenge-friction.md 2: in open play, "we want to play
+    # them next". A challenge fixes the opponent, never the place in the line
+    # (formats.OpenPlay.propose). Off unless the cup says so; one active
+    # challenge per entry, either way round; not the opponent you just
+    # played; an unanswered one is a no after ten minutes.
+
+    def _challenge_draw(self, eid):
+        """The running open-play draw (pairs or singles) this entry plays in
+        and whose cup takes challenges, or None."""
+        s = self.store
+        e = s.entrants.get(eid or "")
+        cup = s.cups.get(e.cup_id) if e else None
+        f = s.formats.get(cup.format_id or "") if cup else None
+        if not (e and e.active and f and f.kind == "open_play" and f.status == "running"
+                and f.mode() != "scramble" and eid in f.entrant_ids
+                and s.cup_rule(cup.id, "challenges")):
+            return None
+        return f
+
+    def _last_opponent(self, eid, fid):
+        s = self.store
+        done = [m for m in s.matches.values() if m.format_id == fid and m.status == "done"
+                and eid in (m.entrant_a, m.entrant_b) and not m.meta.get("walkover")]
+        if not done:
+            return None
+        m = max(done, key=lambda m: m.done_ts or 0)
+        return m.entrant_b if m.entrant_a == eid else m.entrant_a
+
+    def _challenge_busy(self, eid, fid):
+        return any(eid in (c["from"], c["to"]) for c in self.store.active_challenges(fid))
+
+    def challenge_targets(self, eid):
+        """Who this entry may challenge right now, and why not, if nobody."""
+        s = self.store
+        f = self._challenge_draw(eid)
+        if not f or self._challenge_busy(eid, f.id):
+            return []
+        last = self._last_opponent(eid, f.id)
+        return [o for o in f.entrant_ids if o != eid and o != last
+                and s.entrants.get(o) and s.entrants[o].active
+                and not self._challenge_busy(o, f.id)]
+
+    def op_challenge(self, p):
+        """`person_id` challenges entry `to` with their entry in the same draw."""
+        s = self.store
+        to = p.get("to") or ""
+        mine = [e for e in play.entrants_of(s, p.get("person_id")) if e.active]
+        f = self._challenge_draw(to)
+        me = next((e for e in mine if f and e.id in f.entrant_ids), None)
+        if not f or not me:
+            raise ValueError("Fordern geht hier nicht.")
+        if me.id == to:
+            raise ValueError("Dich selbst kannst du nicht fordern.")
+        if self._challenge_busy(me.id, f.id):
+            raise ValueError("Ihr habt schon eine offene Forderung.")
+        if self._challenge_busy(to, f.id):
+            raise ValueError(f"{s.entrant_name(to)} hat schon eine offene Forderung.")
+        if self._last_opponent(me.id, f.id) == to:
+            raise ValueError("Gegen die habt ihr gerade erst gespielt.")
+        auto = bool(s.cup_rule(s.cup_of_format(f), "challenge_auto"))
+        cid = s.append("challenge_open", {"from": me.id, "to": to, "format_id": f.id,
+                                          "accepted": auto})
+        return {"id": cid, "state": "accepted" if auto else "open", "to": s.entrant_name(to)}
+
+    def op_challenge_answer(self, p):
+        """Yes or no from the challenged side, or calling it off: the
+        challenger while it is open, either side once accepted."""
+        s = self.store
+        c = s.challenges.get(int(p.get("id") or 0))
+        if not c:
+            raise ValueError("Diese Forderung gibt es nicht mehr.")
+        mine = {e.id for e in play.entrants_of(s, p.get("person_id"))}
+        st = s.challenge_state(c)
+        if p.get("withdraw"):
+            if st not in ("open", "accepted") or not (
+                    c["from"] in mine or (st == "accepted" and c["to"] in mine)):
+                raise ValueError("Das kannst du nicht zurückziehen.")
+            s.append("challenge_answer", {"id": c["id"], "state": "withdrawn"})
+            return {"state": "withdrawn"}
+        if c["to"] not in mine:
+            raise ValueError("Das ist nicht eure Forderung.")
+        if st != "open":
+            return {"state": st}
+        s.append("challenge_answer", {"id": c["id"], "yes": bool(p.get("yes"))})
+        return {"state": "accepted" if p.get("yes") else "declined",
+                "by": s.entrant_name(c["from"])}
+
+    def challenge_view(self, person_id):
+        """What a phone shows of challenges for this person: the one they
+        are in, and who they could challenge, per open-play draw."""
+        s = self.store
+        out = []
+        for e in play.entrants_of(s, person_id):
+            f = self._challenge_draw(e.id)
+            if not f:
+                continue
+            c = next((c for c in s.active_challenges(f.id) if e.id in (c["from"], c["to"])), None)
+            cup = s.cups.get(e.cup_id)
+            item = {"eid": e.id, "cup": cup.name if cup else "", "targets": [],
+                    "mine": None}
+            if c:
+                st = s.challenge_state(c)
+                other = c["to"] if c["from"] == e.id else c["from"]
+                item["mine"] = {"id": c["id"], "state": st, "other": s.entrant_name(other),
+                                "incoming": c["to"] == e.id,
+                                "expires": c["ts"] + s.CHALLENGE_TTL if st == "open" else None}
+            else:
+                item["targets"] = [{"eid": o, "name": s.entrant_name(o)}
+                                   for o in self.challenge_targets(e.id)]
+            out.append(item)
+        return out
+
     def op_release_no_shows(self, p):
         """The desk's "Nicht Erschienene freigeben": every entry in this cup
         still expected and not in the hall lapses now, and the waiting list
@@ -1593,6 +1707,9 @@ class App:
         if p.get("hold_min") is not None:          # after the start; 0 holds all evening
             p["hold_min"] = max(0, min(180, int(p["hold_min"] or 0)))
         for k in ("self_checkin", "player_scores"):
+            if p.get(k) is not None:
+                p[k] = p[k] in (True, 1, "on", "true", "1")
+        for k in ("challenges", "challenge_auto"):
             if p.get(k) is not None:
                 p[k] = p[k] in (True, 1, "on", "true", "1")
         return p
@@ -3069,7 +3186,7 @@ OP_LEVEL = {
     "tg_register": 3, "tg_join": 3, "self_join": 3, "tg_attach": 3, "tg_link": 3, "tg_detach": 3, "tg_rsvp": 3,
     "score_claim": 3, "score_answer": 3, "score_withdraw": 3, "no_show": 3, "checkin": 3,
     "score_fix": 3, "claim_dismiss": 1,
-    "leave_list": 3, "release_no_shows": 2, "to_waitlist": 2, "take_in": 2,
+    "leave_list": 3, "release_no_shows": 2, "challenge": 3, "challenge_answer": 3, "to_waitlist": 2, "take_in": 2,
 }
 
 # The door key is not a rung on the ladder above: it runs who is in the
@@ -3636,6 +3753,7 @@ def phone_view(app, pid, code=""):
         out["rules"] = play.rules_for(s, pid)
         # on a live waiting list, or checked in alone waiting for a partner
         out["waiting"] = app.waiting_for(pid)
+        out["challenges"] = app.challenge_view(pid)
         # already checked into something tonight: the other self-checkin
         # cups still open that this person has not joined yet — "also join"
         if venue:
@@ -3721,6 +3839,14 @@ def phone(app, key, op, d, post, origin="", code=""):
                 out["waitlist"] = r["waitlist"]
                 toast = "waitlist"
         toast = toast or op + ("_on" if d.get("on") else "_off")
+    elif op == "challenge":
+        r = app.act("system", "challenge", {"person_id": pid, "to": d.get("to") or ""}, actor="phone")
+        toast = "challenge_" + r["state"]
+    elif op == "challenge_answer":
+        r = app.act("system", "challenge_answer", {"person_id": pid, "id": d.get("id"),
+                                                   "yes": bool(d.get("yes")),
+                                                   "withdraw": bool(d.get("withdraw"))}, actor="phone")
+        toast = "challenge_" + r["state"]
     elif op == "unwait":
         # off a waiting list, from the phone it is on (nobody else's)
         app.act("system", "leave_list", {"person_id": pid, "id": d.get("id") or ""}, actor="phone")

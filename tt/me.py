@@ -170,6 +170,8 @@ def view(bot, uid):
         if me.person:
             from .play import live_match, rules_for
             out["rules"] = rules_for(s, me.person.id)
+            # Fordern (plan 2): the same as the web page's
+            out["challenges"] = app.challenge_view(me.person.id)
             from .play import fix_view
             out["fixable"] = fix_view(app, me.person.id)
             m, _ = live_match(s, me.person.id)
@@ -343,6 +345,18 @@ def act(bot, user, op, d):
                  "sent": f"Korrektur gesendet — {r.get('opponent', '')} bestätigt",
                  "agreed": "Korrigiert ✓",
                  "disputed": "Passt nicht zusammen — sag der Orga Bescheid"}[r["status"]]
+    elif op in ("challenge", "challenge_answer"):
+        pid = c._person(uid)
+        if not pid:
+            raise ValueError("Wir kennen dich hier noch nicht.")
+        if op == "challenge":
+            r = bot.system("challenge", {"person_id": pid, "to": d.get("to") or ""})
+        else:
+            r = bot.system("challenge_answer", {"person_id": pid, "id": d.get("id"),
+                                                "yes": bool(d.get("yes")),
+                                                "withdraw": bool(d.get("withdraw"))})
+        toast = {"open": "Gefordert — sie haben 10 Minuten", "accepted": "Angenommen ⚔️",
+                 "declined": "Abgelehnt", "withdrawn": "Abgesagt"}.get(r["state"], "Erledigt")
     elif op == "no_show":
         pid = c._person(uid)
         if not pid:

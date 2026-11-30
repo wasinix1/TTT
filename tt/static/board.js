@@ -89,14 +89,14 @@ function render(S) {
       && Date.now() / 1000 - m.started_ts > b.overdue_after;
     const cols = colsFor(b.playing.length, shared);
     const now = b.playing.map(m => `<div class="now"><div class="s">
-      <div class="t">${late(m) ? 'Ergebnis eintragen!' : 'Jetzt'}</div>
+      <div class="t">${late(m) ? 'Ergebnis eintragen!' : m.challenge ? 'Forderung' : 'Jetzt'}</div>
       <div class="p"><span>${esc(nm(m.a))}</span><span>${esc(nm(m.b))}</span></div></div>
       <div class="no" aria-label="Tisch ${m.table}">${m.table}</div></div>`).join('')
       || `<div class="now idle"><div class="t">&nbsp;</div><div class="p">No match on yet</div></div>`;
     const rows = b.up.map(r => `
       <div class="q ${r.on_deck ? 'ondeck' : ''}" data-r>
         <span class="n">${r.position}</span>
-        <span class="w"><span class="t">${esc(nm(r.a))}</span>${r.b ? `<span class="t"><span class="vs">vs</span>${esc(nm(r.b))}</span>` : ''}</span>
+        <span class="w"><span class="t">${esc(nm(r.a))}</span>${r.b ? `<span class="t"><span class="vs">${r.challenge ? 'fordert' : 'vs'}</span>${esc(nm(r.b))}</span>` : ''}</span>
         ${when(r) ? `<span class="e when">${esc(when(r))}</span>` : ''}
       </div>`).join('');
     return `<div class="cup">

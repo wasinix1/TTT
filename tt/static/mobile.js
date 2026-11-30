@@ -133,6 +133,13 @@ const STR = {
     reportedAuto: (s, t) => `Reported ${s} — counts at ${t} unless they object`, reportedWait: s => `Reported ${s} — waiting for the other side`,
     padNoteAuto: (o, m) => `${o} confirms, or it counts after ${m} min.`,
     setsNote: 'Tap the result, your sets first.', addPoints: 'Enter points instead',
+    // Fordern (plan 2)
+    chH: 'Challenge', chNote: 'Pick who you want to play next. You keep your place in the line.',
+    chGo: 'Challenge', chInBy: w => `${w} challenge you`, chInQ: 'To play you next, once it is your turn. No answer is a no.',
+    chYes: 'Accept', chNo: 'No', chOff: 'Call off',
+    chOut: (o, t) => `Challenge to ${o} — waiting for an answer` + (t ? ` until ${t}` : ''),
+    chOn: o => `Challenge accepted — you play ${o} once it is your turn`,
+    chPlaying: o => `Your challenge against ${o} is on`,
     ciH: 'Not on the list?', ciP: 'Check yourself in and you’re in the line.', ciName: 'First and last name', ciPartner: 'Partner, first and last name', ciGo: 'Check me in',
     ciReg: 'Signed up already? Search your name.', ciRegRow: c => 'signed up · ' + c, ciTap: 'check in',
     ciPairK: 'With a partner', ciSeekK: 'Looking for one',
@@ -169,6 +176,7 @@ const STR = {
     g6: ['Wrong result? Fix it within 30 minutes', 'The other side confirms the correction.'],
     gDrop: ['Nobody entered a result?', 'A match that runs far too long is dropped: it doesn’t count, and you’re both back in the line.'],
     gBal: ['Matches even out', 'As the evening goes on, you mostly play people at your level tonight.'],
+    gCh: ['Challenge somebody', 'Under Challenge, pick who you want to play next. Once they accept, you meet as soon as one of you is next in line — nobody skips the queue.'],
     // correcting your last result
     fixLink: o => `Wrong result against ${o}?`, fixH: 'Correct the result', fixNote: o => `${o} confirms the correction — then it’s changed.`,
     fixSent: s => `Correction sent: ${s} — waiting for the other side`,
@@ -179,7 +187,10 @@ const STR = {
          sent: 'Sent — the other side confirms', agreed: 'Entered ✓', disputed: 'That doesn’t match — enter it again, both of you',
          stale: 'Already entered', gone: 'Already settled', withdrawn: 'Taken back', no_show: 'Table freed', in: 'You’re in ✓',
          waiting: 'Looking for a partner — we’ll let you know',
-         waitlist: 'Full — you’re on the waiting list', unwait: 'Off the waiting list' },
+         waitlist: 'Full — you’re on the waiting list', unwait: 'Off the waiting list',
+         challenge_open: 'Challenge sent — they have 10 minutes', challenge_accepted: 'Accepted ⚔️',
+         challenge_declined: 'Declined', challenge_withdrawn: 'Called off', challenge_expired: 'That one has expired',
+         challenge_played: 'Already played', challenge_gone: 'That one is over', challenge_on: 'Already on' },
   },
   de: {
     tables: r => r ? 'Tisch ' + r : 'Kein Tisch', table1: n => 'Tisch ' + n, allTables: 'Alle Tische',
@@ -253,6 +264,12 @@ const STR = {
     reportedAuto: (s, t) => `Gemeldet: ${s} — zählt um ${t}, wenn niemand widerspricht`, reportedWait: s => `Gemeldet: ${s} — wartet auf die andere Seite`,
     padNoteAuto: (o, m) => `${o} bestätigt, sonst zählt es nach ${m} Min.`,
     setsNote: 'Tipp das Ergebnis, deine Sätze zuerst.', addPoints: 'Punkte nachtragen',
+    chH: 'Fordern', chNote: 'Such dir aus, gegen wen ihr als Nächstes spielen wollt. Euer Platz in der Reihe bleibt.',
+    chGo: 'Fordern', chInBy: w => `${w} fordern euch`, chInQ: 'Als nächstes Spiel, sobald ihr dran seid. Keine Antwort heißt nein.',
+    chYes: 'Annehmen', chNo: 'Nein', chOff: 'Absagen',
+    chOut: (o, t) => `Forderung an ${o} — wartet auf Antwort` + (t ? ` bis ${t}` : ''),
+    chOn: o => `Forderung angenommen — ihr spielt gegen ${o}, sobald ihr dran seid`,
+    chPlaying: o => `Eure Forderung gegen ${o} läuft`,
     ciH: 'Nicht auf der Liste?', ciP: 'Trag dich selbst ein und du bist in der Reihe.', ciName: 'Vor- und Nachname', ciPartner: 'Partner:in, Vor- und Nachname', ciGo: 'Ich bin da',
     ciReg: 'Schon angemeldet? Such deinen Namen.', ciRegRow: c => 'angemeldet · ' + c, ciTap: 'einchecken',
     ciPairK: 'Mit Partner:in', ciSeekK: 'Partner:in gesucht',
@@ -284,6 +301,7 @@ const STR = {
     g6: ['Falsch eingetragen? 30 Minuten zum Korrigieren', 'Die andere Seite bestätigt die Korrektur.'],
     gDrop: ['Niemand trägt etwas ein?', 'Läuft ein Spiel viel zu lange, wird es gestrichen: Es zählt nicht, und ihr seid beide wieder in der Reihe.'],
     gBal: ['Ausgeglichene Spiele', 'Im Lauf des Abends spielst du meist gegen Leute auf deinem Niveau.'],
+    gCh: ['Fordern', 'Unter „Fordern“ suchst du aus, gegen wen ihr als Nächstes spielen wollt. Nehmen sie an, spielt ihr, sobald einer von euch dran ist — niemand überholt die Reihe.'],
     fixLink: o => `Falsches Ergebnis gegen ${o}?`, fixH: 'Ergebnis korrigieren', fixNote: o => `${o} bestätigt die Korrektur — dann wird es geändert.`,
     fixSent: s => `Korrektur gesendet: ${s} — wartet auf die andere Seite`,
     fixBy: b => `${b} meldet einen Fehler im letzten Ergebnis`, fixWas: g => `Eingetragen: ${g}`, fixQ: (w, a, b) => `Richtig wäre ${a}:${b} — ${w ? 'du gewinnst' : 'du verlierst'}. Stimmt das?`,
@@ -293,7 +311,10 @@ const STR = {
          sent: 'Gesendet — die andere Seite bestätigt', agreed: 'Eingetragen ✓', disputed: 'Passt nicht zusammen — tragt es beide nochmal ein',
          stale: 'Schon eingetragen', gone: 'Schon erledigt', withdrawn: 'Zurückgezogen', no_show: 'Tisch frei', in: 'Du bist dabei ✓',
          waiting: 'Partner:in gesucht — wir sagen Bescheid' ,
-         waitlist: 'Voll — ihr steht auf der Warteliste', unwait: 'Von der Warteliste genommen' },
+         waitlist: 'Voll — ihr steht auf der Warteliste', unwait: 'Von der Warteliste genommen',
+         challenge_open: 'Gefordert — sie haben 10 Minuten', challenge_accepted: 'Angenommen ⚔️',
+         challenge_declined: 'Abgelehnt', challenge_withdrawn: 'Abgesagt', challenge_expired: 'Die ist schon verfallen',
+         challenge_played: 'Schon gespielt', challenge_gone: 'Die ist erledigt', challenge_on: 'Läuft schon' },
   },
 };
 let LANG = SHELL === 'tg' ? 'de' : 'en';
@@ -302,7 +323,7 @@ let L = STR[LANG];
 /* The console's labels as a player says them — tt/bot.py label_de, ported. */
 const LABEL_FIXED = {
   de: { 'Final': 'Finale', 'Semi-final': 'Halbfinale', 'Quarter-final': 'Viertelfinale',
-        'Third place': 'Spiel um Platz 3', 'Scramble doubles': 'Zufallsdoppel' },
+        'Third place': 'Spiel um Platz 3', 'Scramble doubles': 'Zufallsdoppel', 'Challenge': 'Forderung' },
   en: {},
 };
 const LABEL_EMPTY = ['Open play', 'Swiss', 'Manual', 'Manual entry'];
@@ -1023,6 +1044,7 @@ function guideSteps() {
   // open play: the break goes with the line, first thing; elsewhere it waits below
   const first = r.open_play ? (own ? ['g1op', L.g1op] : ['g1opDesk', L.g1opDesk]) : ['g1', L.g1];
   return [r.queue && [...first, 'gsPlay'], r.balanced && ['gBal', L.gBal, 'gsPlay'],
+          (v.challenges || []).length && ['gCh', L.gCh, 'gsPlay'],
           ['g2', L.g2(push), 'gsPlay'],
           r.scores ? ['g3:' + (r.auto_min || 0), L.g3(r.auto_min), 'gsAfter'] : ['g3desk', L.g3desk, 'gsAfter'],
           r.scores && ['g6', L.g6, 'gsAfter'],
@@ -1126,7 +1148,16 @@ function actionButtons(v, x, offer) {
 function claims() {
   const v = PV();
   if (!v) return '';
-  return (v.confirm || []).map(c => `<div class="ask">
+  // a challenge waiting for this side's answer comes first: it expires
+  const inc = (v.challenges || []).map(x => x.mine).filter(c => c && c.incoming && c.state === 'open');
+  return inc.map(c => `<div class="ask">
+    <div class="micro">⚔️ ${esc(L.chH)}</div>
+    <div class="sc" style="font-size:22px">${esc(L.chInBy(nice(c.other)))}</div>
+    <div>${esc(L.chInQ)}</div>
+    <div class="row">
+      <button class="btn" data-act="ch-answer" data-id="${c.id}" data-yes="1">${esc(L.chYes)}</button>
+      <button class="btn no" data-act="ch-answer" data-id="${c.id}" data-yes="">${esc(L.chNo)}</button>
+    </div></div>`).join('') + (v.confirm || []).map(c => `<div class="ask">
     <div class="micro">${esc(c.fix ? L.fixBy(nice(c.by)) : L.claimBy(nice(c.by)))}</div>
     <div class="sc">${scoreLine(c.games)}</div>
     ${c.fix ? `<div class="micro">${esc(L.fixWas(scoreLine(c.was)))}</div>` : ''}
@@ -1485,6 +1516,31 @@ function resultsSection() {
 }
 
 /* ------------------------------------------------------------ Mini App only */
+
+/* Fordern (plan 2): your challenge, if there is one, and otherwise who you
+   could challenge — folded, a tap away. Only in an open-play cup that
+   takes challenges; the server says which (App.challenge_view). */
+function challengeBlock() {
+  const v = PV();
+  const xs = (v && v.challenges) || [];
+  if (!xs.length) return '';
+  return xs.map(x => {
+    const c = x.mine;
+    const title = head(L.chH, xs.length > 1 ? x.cup : '');
+    if (c && !(c.incoming && c.state === 'open')) {
+      const line = c.state === 'open' ? L.chOut(nice(c.other), c.expires ? hhmm(c.expires) : '')
+        : c.state === 'on' ? L.chPlaying(nice(c.other)) : L.chOn(nice(c.other));
+      return title + `<div class="acts"><p class="note">⚔️ ${esc(line)}</p>${c.state === 'on' ? ''
+        : `<button class="btn ghost small" data-act="ch-off" data-id="${c.id}">${esc(L.chOff)}</button>`}</div>`;
+    }
+    if (c || !x.targets.length) return '';
+    const open = ui.chOpen === x.eid;
+    return `<details class="fold"${open ? ' open' : ''} data-ch="${esc(x.eid)}"><summary>${title}</summary>
+      <p class="note">${esc(L.chNote)}</p><div class="list">${x.targets.map(t =>
+        `<div class="res"><span><span class="w">${esc(nice(t.name))}</span></span>
+          <button class="btn ghost small" data-act="ch-to" data-to="${esc(t.eid)}">${esc(L.chGo)}</button></div>`).join('')}</div></details>`;
+  }).join('');
+}
 
 function evening() {
   if (SHELL !== 'tg' || !V) return '';
@@ -1889,7 +1945,7 @@ function render(entering) {
   const pill = $('pill');
   pill.hidden = SHELL !== 'web' || known() || listed;
   if (!pill.hidden) put(pill, `<b>${esc(L.pillQ)}</b><span>${esc(P && (P.checkin || []).length ? L.pillCi : L.pillA)}</span>`);
-  put($('mine'), guide() + signup() + joinable() + evening());
+  put($('mine'), guide() + signup() + joinable() + challengeBlock() + evening());
   renderRoom();
   put($('tail'), howLink() + orga() + settings());
   if (ui.pad && !ui.pad.fix && !playingNow()) closePad();          // the referee got there first
@@ -2021,6 +2077,9 @@ document.addEventListener('click', async e => {
   if (a === 'push-off') return void pushOff();
   if (a === 'no-show') { if (!(await ask(L.noShowQ(d.opp)))) return; return void act('no_show', {}); }
   if (a === 'kind') { ui.kind[d.cup] = d.k; buzz('light'); return render(); }
+  if (a === 'ch-to') return void act('challenge', { to: d.to });
+  if (a === 'ch-answer') return void act('challenge_answer', { id: +d.id, yes: !!d.yes });
+  if (a === 'ch-off') return void act('challenge_answer', { id: +d.id, withdraw: true });
   if (SHELL !== 'tg') {
     if (a === 'join') {
       const c = ((P && P.joinable) || []).find(x => x.id === d.cup);
@@ -2114,6 +2173,11 @@ function start() {
     const n = $('num'); n.style.removeProperty('font-size'); fit(n, $('hero').clientWidth);
   });
   $('pill').addEventListener('click', openPicker);
+  // the challenge list stays open across redraws once opened
+  document.addEventListener('toggle', e => {
+    const el = e.target;
+    if (el && el.dataset && el.dataset.ch) ui.chOpen = el.open ? el.dataset.ch : (ui.chOpen === el.dataset.ch ? null : ui.chOpen);
+  }, true);
 }
 
 /* for the mockup's controls and for tests */

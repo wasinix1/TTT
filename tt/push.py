@@ -44,7 +44,9 @@ WORDS = {
            "table": lambda n: f"Table {n}",
            "in": lambda c: f"You’re in — {c}", "in_b": "A place came free. The wall will call you.",
            "ask": lambda t: f"{t} — how did it go?", "ask_b": "Tap to enter the result.",
-           "yes": "Right", "pause": "Break"},
+           "yes": "Right", "pause": "Break",
+           "ch": lambda w: f"{w} challenge you", "ch_b": "To play you next. No answer is a no.",
+           "ch_yes": "Accept", "ch_no": "No"},
     "de": {"go": lambda t: f"{t} — du bist dran", "against": lambda o: f"gegen {o}",
            "next": "Gleich bist du dran", "next_b": lambda t: f"Der erste freie Tisch ist deiner · {t}",
            "claim": lambda b: f"{b} meldet ein Ergebnis", "claim_b": lambda g: f"{g} — stimmt das?",
@@ -53,7 +55,9 @@ WORDS = {
            "table": lambda n: f"Tisch {n}",
            "in": lambda c: f"Ihr seid drin — {c}", "in_b": "Ein Platz ist frei geworden. Die Wand ruft euch auf.",
            "ask": lambda t: f"{t} — wie ist’s ausgegangen?", "ask_b": "Tipp hier und trag das Ergebnis ein.",
-           "yes": "Stimmt", "pause": "Pause"},
+           "yes": "Stimmt", "pause": "Pause",
+           "ch": lambda w: f"{w} fordern euch", "ch_b": "Als nächstes Spiel. Keine Antwort heißt nein.",
+           "ch_yes": "Annehmen", "ch_no": "Nein"},
 }
 
 
@@ -220,6 +224,17 @@ class Push:
                                     {"kind": "claim", "by": self.app.side_name(m, c["side"]),
                                      "games": view, "fix": bool(c.get("fix")),
                                      "claim_id": c["id"]}))
+            # Fordern: the challenged side is asked, once, while it is open
+            for c in s.challenges.values():
+                if s.challenge_state(c, now) != "open":
+                    continue
+                e = s.entrants.get(c["to"])
+                for pid in (e.player_ids if e else []):
+                    who = person(pid)
+                    if who in people:
+                        out.append((f"ch:{c['id']}:{who}", who,
+                                    {"kind": "challenge", "id": c["id"],
+                                     "by": s.entrant_name(c["from"])}))
             # a waiting list moved them up (server.App._promote): once
             for r in s.registrations.values():
                 if r.status != "confirmed" or not r.promoted_ts or now - r.promoted_ts > STALE:
@@ -258,9 +273,14 @@ class Push:
                    "tag": "ttt-call", "topic": "call"}
             if what.get("eid"):
                 # Android shows it as a button; anywhere else the tap opens the page
-                out["act"] = {"title": W["pause"], "op": "rest",
-                              "data": {"eid": what["eid"], "on": True}}
+                out["acts"] = [{"title": W["pause"], "op": "rest",
+                                "data": {"eid": what["eid"], "on": True}}]
             return out
+        if what["kind"] == "challenge":
+            ans = lambda yes: {"op": "challenge_answer", "data": {"id": what["id"], "yes": yes}}
+            return {"title": W["ch"](what["by"]), "body": W["ch_b"], "tag": "ttt-challenge",
+                    "topic": "challenge", "sticky": True,
+                    "acts": [dict(ans(True), title=W["ch_yes"]), dict(ans(False), title=W["ch_no"])]}
         if what["kind"] == "ask":
             t = what["table"]
             name = (t.name or "").strip()
@@ -278,8 +298,8 @@ class Push:
                     "tag": "ttt-claim", "topic": "claim", "sticky": True}
         return {"title": W["claim"](what["by"]), "body": W["claim_b"](g),
                 "tag": "ttt-claim", "topic": "claim", "sticky": True,
-                **({"act": {"title": W["yes"], "op": "confirm",
-                            "data": {"id": what["claim_id"], "yes": True}}}
+                **({"acts": [{"title": W["yes"], "op": "confirm",
+                              "data": {"id": what["claim_id"], "yes": True}}]}
                    if what.get("claim_id") else {})}
 
     # -- sending
@@ -301,11 +321,11 @@ class Push:
                 w = self.words(what, sub["lang"])
                 payload = {k: w[k] for k in ("title", "body", "tag")}
                 payload.update(url=w.get("url") or "/", sticky=bool(w.get("sticky")))
-                if w.get("act"):
-                    # one button on the notification (plan 3.3). The service
-                    # worker sends it as this phone would, with its key —
+                if w.get("acts"):
+                    # buttons on the notification (plan 3.3). The service
+                    # worker sends them as this phone would, with its key —
                     # the payload is encrypted to this phone alone
-                    payload["act"] = w["act"]
+                    payload["acts"] = w["acts"]
                     payload["key"] = self.app.player_key(who)
                 try:
                     status = self.send(sub, payload, self.vapid, self.subject(),
