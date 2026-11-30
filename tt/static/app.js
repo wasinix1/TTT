@@ -861,49 +861,110 @@ function renderBoard() {
 
    In an open-play cup that takes challenges (docs/self-run.md, Fordern),
    two teams can ask whoever runs the tables to set one up instead of doing
-   it on their phones: tap who challenges, tap whom, done — it goes in
-   accepted, since both are standing there. An open one (asked on a phone,
-   no answer yet) can be accepted for them; any waiting one called off.
-   Everyone who already has a challenge is out of the picker, and so is the
-   opponent a team just played, as on the phone. */
-let chalPick = {};                 // format id -> the team picked first
+   it on their phones. Built for a full hall — twenty teams and more:
+
+   - the fold holds one button and the challenges still waiting, a line each
+   - the button opens a picker over the page: two slots at the top, a search
+     field (three letters of anybody's name are usually enough), every team
+     in alphabetical order underneath, always in the same place. Teams that
+     cannot be picked stay in the grid, greyed, with why. Tap two, then the
+     one button at the bottom. It goes in accepted: both are standing there.
+   - an open one (asked on a phone, no answer yet) can be accepted for them;
+     any waiting one called off. */
 const chalDraws = () => canScore() ? (S.challenges || []).filter(d => inView(d.cup_id)) : [];
 const liveChal = d => d.active.filter(c => !(c.state === 'open' && c.expires && c.expires <= Date.now() / 1000));
-function chalState(c) {
-  if (c.state === 'on') return `<span class="chip state">on table ${esc(c.table || '')}</span>`;
-  if (c.state === 'open') return `<span class="chip">asked · until ${hhmm(c.expires)}</span>`;
-  return '<span class="chip hot">next time one is up</span>';
-}
-function chalDraw(d, many) {
-  const act = liveChal(d);
-  const busy = new Set(act.flatMap(c => [c.from, c.to]));
-  const free = d.teams.filter(t => !busy.has(t.id));
-  let pick = chalPick[d.format_id];
-  if (pick && !free.some(t => t.id === pick)) pick = chalPick[d.format_id] = null;
-  const me = pick && d.teams.find(t => t.id === pick);
-  const opp = me ? free.filter(t => t.id !== pick && t.id !== me.last) : [];
-  const chip = (t, a) => `<button class="tiny ghost" data-act="${a}" data-f="${d.format_id}" data-e="${t.id}">${esc(nice(t.name))}</button>`;
-  const rows = act.map(c => `<div class="r">
-      <span class="i">⚔</span>
-      <span class="nm">${esc(nice(c.a))}<span class="v">fordert ${esc(nice(c.b))}</span></span>
-      <span class="tail">${chalState(c)}
-        ${c.state === 'open' ? `<button class="link" data-act="chal-yes" data-a="${c.from}" data-b="${c.to}">They agree</button>` : ''}
-        ${c.state !== 'on' ? `<button class="link" data-act="chal-off" data-c="${c.id}">Call off</button>` : ''}</span>
-    </div>`).join('');
-  const picker = free.length < 2 ? '<p class="blank">Everybody here has a challenge already.</p>'
-    : !me ? `<p class="micro chq">Who challenges?</p><div class="chpick">${free.map(t => chip(t, 'chal-from')).join('')}</div>`
-    : `<p class="micro chq"><b>${esc(nice(me.name))}</b> challenge whom? <button class="link" data-act="chal-from" data-f="${d.format_id}" data-e="">Change</button></p>
-       <div class="chpick">${opp.map(t => chip(t, 'chal-to')).join('') || '<span class="blank">Nobody free to play them.</span>'}</div>`;
-  return `<div class="panel">
-    <div class="panel-head"><h2>Fordern${many ? ' · ' + esc(cupName(d.cup_id)) : ''}</h2>
-      <span class="note micro">${esc(many && isRef() ? cupName(d.cup_id) : 'played when one of them is next up')}</span></div>
-    <div class="panel-body flush">${rows ? `<div class="list">${rows}</div>` : ''}${picker}</div>
+let chalM = null;                  // the picker: { fid, a, b, q }
+
+function chalRow(c) {
+  const st = c.state === 'on' ? `on table ${esc(c.table || '')}`
+    : c.state === 'open' ? `asked on the phone · until ${hhmm(c.expires)}` : 'agreed · next time one is up';
+  return `<div class="chrow${c.state === 'accepted' ? ' ok' : ''}">
+    <span class="who"><b>${esc(nice(c.a))}</b><span class="vs">vs</span><b>${esc(nice(c.b))}</b></span>
+    <span class="chs">${st}</span>
+    <span class="cha">${c.state === 'open' ? `<button class="link" data-act="chal-yes" data-a="${c.from}" data-b="${c.to}">They agree</button>` : ''}${
+      c.state !== 'on' ? `<button class="link" data-act="chal-off" data-c="${c.id}">Call off</button>` : ''}</span>
   </div>`;
 }
 function renderChallenges() {
   const el = $('challenges'); if (!el) return;
-  const ds = chalDraws();
-  el.innerHTML = ds.map(d => chalDraw(d, ds.length > 1)).join('');
+  const ds = chalDraws(), many = ds.length > 1;
+  el.innerHTML = ds.map(d => {
+    const act = liveChal(d);
+    return `<div class="panel chpanel">
+      <div class="panel-head"><h2>Fordern${many ? ' · ' + esc(cupName(d.cup_id)) : ''}</h2>
+        <span class="note micro">${act.length && !isRef() ? act.length + ' waiting' : ''}</span></div>
+      <div class="panel-body flush">
+        <button class="chnew" data-act="chal-open" data-f="${d.format_id}">Set up a challenge${
+          many ? ` <span>${esc(cupName(d.cup_id))}</span>` : ''}</button>
+        ${act.map(chalRow).join('')}
+      </div></div>`;
+  }).join('');
+  drawChalM();
+}
+
+function openChal(fid) {
+  chalM = { fid, a: null, b: null, q: '' };
+  const el = document.createElement('div');
+  el.id = 'chal-m';
+  el.className = 'sheet modal chm';
+  el.innerHTML = `<div class="sheet-inner" role="dialog" aria-modal="true" aria-labelledby="chm-t">
+    <div class="sheet-head"><h2 id="chm-t">Fordern</h2><button class="link" data-act="chal-close">Close</button></div>
+    <div class="chtop"><div class="slots"></div>
+      <input type="search" id="chal-q" placeholder="Find a team — type a name" autocomplete="off" aria-label="Find a team"></div>
+    <div class="sheet-body"><div class="chgrid"></div></div>
+    <div class="chfoot"></div></div>`;
+  el.addEventListener('click', e => { if (e.target === el) closeChal(); });
+  el.querySelector('#chal-q').addEventListener('input', e => { chalM.q = e.target.value; drawChalM(); });
+  document.body.appendChild(el);
+  document.body.classList.add('chm-open');
+  drawChalM();
+  // a keyboard covering half the grid is no help on a phone; on a laptop, type at once
+  if (matchMedia('(hover:hover)').matches) el.querySelector('#chal-q').focus();
+}
+function closeChal() {
+  chalM = null;
+  const el = $('chal-m'); if (el) el.remove();
+  document.body.classList.remove('chm-open');
+}
+function drawChalM() {
+  const el = $('chal-m');
+  if (!chalM || !el) return;
+  const d = (S.challenges || []).find(x => x.format_id === chalM.fid);
+  if (!d) return closeChal();
+  const busy = new Set(liveChal(d).flatMap(c => [c.from, c.to]));
+  const team = id => d.teams.find(t => t.id === id);
+  if (chalM.a && (!team(chalM.a) || busy.has(chalM.a))) chalM.a = null;
+  if (chalM.b && (!team(chalM.b) || busy.has(chalM.b))) chalM.b = null;
+  const A = team(chalM.a), B = team(chalM.b);
+  const other = A || B;
+  // why a team cannot be picked now, or '' if it can
+  const why = t => busy.has(t.id) ? 'has a challenge'
+    : other && t.id !== other.id && (other.last === t.id || t.last === other.id) ? 'just played them' : '';
+  const slot = (t, k, lbl) => `<button class="slot${t ? ' on' : ''}${!t && (k === 'a' ? !A : A && !B) ? ' next' : ''}" data-act="chal-slot" data-k="${k}">
+      <span class="lbl">${lbl}</span><b>${t ? esc(nice(t.name)) : 'tap a team'}</b>${t ? '<i aria-hidden="true">×</i>' : ''}</button>`;
+  el.querySelector('.slots').innerHTML = slot(A, 'a', 'Challenges') + '<span class="vs">vs</span>' + slot(B, 'b', 'Challenged');
+  const q = chalM.q.trim().toLowerCase();
+  const hit = t => !q || nm(t.name).toLowerCase().split(/[\s&]+/).some(w => w.startsWith(q))
+    || nm(t.name).toLowerCase().includes(q);
+  const teams = d.teams.slice().sort((x, y) => nice(x.name).localeCompare(nice(y.name), 'de')).filter(hit);
+  el.querySelector('.chgrid').innerHTML = teams.map(t => {
+    const sel = t.id === chalM.a || t.id === chalM.b, w = sel ? '' : why(t);
+    return `<button class="team${sel ? ' on' : ''}" data-act="chal-team" data-e="${t.id}"${w ? ' disabled' : ''}>
+      <b>${esc(nice(t.name))}</b>${w ? `<span>${w}</span>` : ''}</button>`;
+  }).join('') || `<p class="blank">No team matches “${esc(chalM.q)}”.</p>`;
+  el.querySelector('.chfoot').innerHTML = `<button class="save${A && B ? ' ready' : ''}" data-act="chal-go" ${A && B ? '' : 'disabled'}>${
+      A && B ? `${esc(nice(A.name))} fordert ${esc(nice(B.name))} <span class="ar">→</span>` : A ? 'Now pick the second team' : 'Pick two teams'}</button>
+    <p class="micro">Played as soon as one of them is next up — nobody jumps the line.</p>`;
+}
+function pickChal(id) {
+  const m = chalM;
+  if (m.a === id) m.a = null;
+  else if (m.b === id) m.b = null;
+  else if (!m.a) m.a = id;
+  else m.b = id;
+  // found who they were looking for: the field is free for the next name
+  if (m.q) { m.q = ''; const q = $('chal-q'); if (q) q.value = ''; }
+  drawChalM();
 }
 
 /* -- below the tables ----------------------------------------------------
@@ -3697,14 +3758,16 @@ document.addEventListener('click', async e => {
     return void api('update_registration', { id: b.dataset.r, status: 'dropped' });
   }
   if (a === 'wiz-open') { openWizard(); return; }
-  if (a === 'chal-from') { chalPick[b.dataset.f] = b.dataset.e || null; renderChallenges(); return; }
-  if (a === 'chal-to') {
-    const from = chalPick[b.dataset.f];
-    chalPick[b.dataset.f] = null;
-    const out = await api('ref_challenge', { from, to: b.dataset.e });
+  if (a === 'chal-open') { openChal(b.dataset.f); return; }
+  if (a === 'chal-close') { closeChal(); return; }
+  if (a === 'chal-team') { pickChal(b.dataset.e); return; }
+  if (a === 'chal-slot') { chalM[b.dataset.k] = null; drawChalM(); return; }
+  if (a === 'chal-go') {
+    const { a: from, b: to } = chalM;
+    closeChal();
+    const out = await api('ref_challenge', { from, to });
     if (out) toast(`${nice(out.from)} fordert ${nice(out.to)}`, 'Played as soon as one of them is next up',
       () => api('ref_challenge_cancel', { id: out.id }));
-    else renderChallenges();
     return;
   }
   if (a === 'chal-yes') {
@@ -4139,6 +4202,16 @@ $('tg-modal').addEventListener('click', e => {
 });
 
 document.addEventListener('keydown', e => {
+  if (chalM) {
+    if (e.key === 'Escape') { e.preventDefault(); return closeChal(); }
+    // Enter in the search field takes the only team left
+    if (e.key === 'Enter' && e.target.id === 'chal-q') {
+      const ts = [...document.querySelectorAll('#chal-m .team:not([disabled])')];
+      if (ts.length === 1) { e.preventDefault(); ts[0].click(); }
+      else if (!ts.length || !e.target.value) { const go = document.querySelector('#chal-m [data-act="chal-go"]:not([disabled])'); if (go) go.click(); }
+      return;
+    }
+  }
   const rep = e.key === 'Enter' && e.target.id && /^rep-/.test(e.target.id);
   if (rep) {
     const btn = e.target.closest('.reply') && e.target.closest('.reply').querySelector('[data-act="tg-reply"]');
