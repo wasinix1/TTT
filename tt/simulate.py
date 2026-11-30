@@ -16,6 +16,7 @@ nobody real ever turns up in a simulated draw and no simulated name can end up
 in the club directory.
 """
 
+import os
 import random
 import shutil
 import tempfile
@@ -391,3 +392,109 @@ def _rebase(store, clock):
             store.conn.commit()
             store.replay()
         store.clock = time.time      # from here on it is a real console again
+
+
+# ------------------------------------------------------------ the live sim
+
+LIVE_DIR = "live-sim"
+
+
+class LiveSim:
+    """A sandbox you play by hand, with real people in it.
+
+    The sim above is a preview: a made-up field, played for you, gone at the
+    next restart. This is the other half — a training night, or trying open
+    play out on the club before it goes near an event. Nobody is generated
+    and nothing is played for you: you set up a cup, people join it from
+    their phones or the desk, and real results go in at real tables.
+
+    So three things are different, and they are the point of it:
+
+    - Its own keys. It mints an admin, referee, door and player key of its
+      own on its own file, so a referee link handed round at training opens
+      the sandbox and nothing else, and the night's links do not open it.
+      A phone that picked a name in here holds a key the real event cannot
+      read, and the other way round.
+    - It lasts. It lives in the data directory (`live-sim/`) rather than a
+      temp file, so an update pushed halfway through a session does not
+      throw the session away. It is only gone when somebody stops it.
+    - It runs. The sweeper looks after it like the real event — open play
+      drops a match nobody entered, a score report nobody answered settles —
+      because that is part of what is being tried out.
+
+    What it shares with the night is nothing: its own store, its own club
+    directory, its own registrations. No Telegram and no pushes, because
+    those are only ever wired to the live App by serve().
+    """
+
+    kind = "live"
+
+    def __init__(self, app, data_dir):
+        self.app = app
+        self.data_dir = data_dir
+        # the keys are minted once, when it is started, and never rewritten
+        self.built_ts = os.path.getmtime(os.path.join(data_dir, "keys.json"))
+
+    def close(self, wipe=False):
+        with self.app.store.lock:
+            try:
+                self.app.store.conn.close()
+            except Exception:
+                pass
+        if wipe:
+            shutil.rmtree(self.data_dir, ignore_errors=True)
+
+    def info(self):
+        s = self.app.store
+        k = self.app.keys
+        return {
+            "built_ts": self.built_ts,
+            "name": s.event.get("name", ""),
+            "entrants": sum(1 for e in s.entrants.values() if e.active),
+            "played": sum(1 for m in s.matches.values() if m.status == "done"),
+            "live": sum(1 for m in s.matches.values() if m.status == "live"),
+            # the links are the sandbox's own; only an admin ever sees these
+            "keys": {"admin": k["admin"], "referee": k["referee"], "door": k["door"]},
+        }
+
+
+def live_dir(live):
+    return os.path.join(live.data_dir, LIVE_DIR)
+
+
+def open_live(live, make_app):
+    """The live sim left over from before a restart, or None."""
+    d = live_dir(live)
+    if not os.path.exists(os.path.join(d, "event.db")):
+        return None
+    app = make_app(d)
+    app.is_sim = True
+    app.sim_kind = "live"
+    return LiveSim(app, d)
+
+
+def start_live(live, make_app, copy=False):
+    """A fresh live sim: empty, or with tonight's cups and tables but none of
+    its people. Copying is what you want for a dry run of a format already
+    set up; empty is what you want for a training night."""
+    spec = None
+    if copy:
+        with live.store.lock:
+            spec = structure(live.store)
+    d = live_dir(live)
+    shutil.rmtree(d, ignore_errors=True)        # nothing half-built survives
+    try:
+        app = make_app(d)
+        app.is_sim = True
+        app.sim_kind = "live"
+        if spec:
+            _seed_event(app, spec)
+        else:
+            app.act("admin", "create_event", {
+                "name": "Training (live sim)", "cups": [],
+                "tables": [{"name": f"Table {n}"} for n in (1, 2, 3)]})
+            app.act("admin", "event_meta", {"phase_pin": "live"})
+    except Exception:
+        shutil.rmtree(d, ignore_errors=True)
+        raise
+    return LiveSim(app, d)

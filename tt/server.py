@@ -57,8 +57,12 @@ class App:
         # the live one owns and nothing else can reach. is_sim is what it
         # knows about itself; sim is what the real event knows about it.
         self.is_sim = False
+        self.sim_kind = ""        # "live" in the live sim, "" everywhere else
         self.is_archive = False
         self.sim = None
+        # the live sim (simulate.LiveSim): a second sandbox, played by hand
+        # with real people, on its own keys, that outlasts a restart
+        self.live_sim = None
         self._archives = {}       # first_seq -> ArchiveApp, a few kept warm
         self._cache = {}          # (version, role) -> encoded state JSON
         self._desk_cache = {}     # the same for the registration desk
@@ -77,6 +81,14 @@ class App:
             for n in (1, 2, 3):
                 self.store.append("table_set", {"number": n, "name": f"Table {n}"})
         self._rules_onto_cups()
+        if os.path.isdir(simulate.live_dir(self)):
+            # a broken sandbox must never keep the real event from starting:
+            # it is left on disk, unopened, and the next start replaces it
+            try:
+                self.live_sim = simulate.open_live(self, App)
+            except Exception as e:
+                print("[live sim] not reopened:", repr(e), flush=True)
+                self.live_sim = None
 
     def _rules_onto_cups(self):
         """Players' own results were once one switch for the whole event.
@@ -2509,11 +2521,19 @@ class App:
     # ------------------------------------------------------------- sandbox
 
     def sim_state(self):
-        """What the More tab knows about the sandbox."""
+        """What the More tab knows about the sandbox. Inside the live sim it
+        is its own links, so whoever runs training from the sandbox's tab
+        can hand them out without going back to the real console."""
         if self.is_sim:
-            return {"is_sim": True, "running": True}
+            out = {"is_sim": True, "running": True, "kind": self.sim_kind}
+            if self.sim_kind == "live":
+                out["live"] = {"running": True, "keys": {
+                    k: self.keys[k] for k in ("admin", "referee", "door")}}
+            return out
         return {"is_sim": False, "running": bool(self.sim),
-                **(self.sim.info() if self.sim else {})}
+                **(self.sim.info() if self.sim else {}),
+                "live": {"running": bool(self.live_sim),
+                         **(self.live_sim.info() if self.live_sim else {})}}
 
     def op_sim_start(self, p):
         """Build a simulated evening and hand back the tab to open it in.
@@ -2539,6 +2559,29 @@ class App:
         if self.sim:
             self.sim.close()
             self.sim = None
+        self.store.touch()
+        return {"sim": self.sim_state()}
+
+    def op_live_sim_start(self, p):
+        """Open the live sim: empty, or with tonight's cups and tables in it
+        and nobody entered. One at a time, and starting it never replaces one
+        already running — people may be mid-match in there; stop it first."""
+        if self.is_sim:
+            raise ValueError("you are already in a sandbox")
+        if self.live_sim:
+            raise ValueError("a live sim is already running — stop it first")
+        self.live_sim = simulate.start_live(self, App, copy=bool(p.get("copy")))
+        self.store.touch()
+        return {"sim": self.sim_state()}
+
+    def op_live_sim_stop(self, p):
+        """Stop the live sim and throw it away: its results, its people and
+        its keys, so the links handed out for it stop working."""
+        if self.is_sim:
+            raise ValueError("you are already in a sandbox")
+        ls, self.live_sim = self.live_sim, None
+        if ls:
+            ls.close(wipe=True)
         self.store.touch()
         return {"sim": self.sim_state()}
 
@@ -2597,9 +2640,11 @@ class ArchiveApp(App):
         self.store = store
         self.keys = live.keys
         self.is_sim = False
+        self.sim_kind = ""
         self.is_archive = True
         self.first_seq = first_seq
         self.sim = None
+        self.live_sim = None
         self._cache = {}
         self._desk_cache = {}
         self._reg_hits = {}
@@ -2623,7 +2668,7 @@ OP_LEVEL = {
     "reg_view": 0, "reg_note": 0, "reg_cancel": 0, "reg_restore": 0,
     # only through the phone page's own door (/api/player), which counts them
     "checkin_info": 3, "checkin_find": 3,
-    "sim_start": 2, "sim_stop": 2,
+    "sim_start": 2, "sim_stop": 2, "live_sim_start": 2, "live_sim_stop": 2,
     "merge_players": 2, "split_player": 2,
     "admit": 2, "add_registration": 2, "remove_entrant": 2, "remove_entrants": 2, "update_person": 2, "remove_person": 2, "add_from_directory": 2,
     "tg_connect": 2, "tg_disconnect": 2, "tg_send": 2, "tg_door_link": 2, "tg_read": 2,
@@ -2705,10 +2750,7 @@ class Handler(BaseHTTPRequestHandler):
             if live.role_for(token) != "admin":
                 return None
             return live.archive(past)
-        want = q.get("sim", [""])[0] == "1" or bool(body and body.get("sim"))
-        if not want:
-            return live
-        return live.sim.app if live.sim else None
+        return sim_target(live, q.get("sim", [""])[0] or str((body or {}).get("sim") or ""))
 
     def do_GET(self):
         u = urlparse(self.path)
@@ -2817,7 +2859,7 @@ class Handler(BaseHTTPRequestHandler):
             # the archive keeps the console, which knows how to ask for it;
             # `console` is the way to the console's public view on purpose
             return self._static("index.html")
-        if q.get("sim", [""])[0] == "1":
+        if q.get("sim", [""])[0] in ("1", "live"):
             # the sandbox as a phone sees it: the same mobile page, asking
             # for the sim on every request (tt/static/mobile.js). Always the
             # page, even with no sim running — it says so itself
@@ -2895,11 +2937,11 @@ class Handler(BaseHTTPRequestHandler):
         scan, so every phone holds the sim's code: picking a name, checking
         in, breaks and scores all work as they would in the hall."""
         app = type(self).app
-        sim = q.get("sim", [""])[0] == "1"
+        sim = q.get("sim", [""])[0]
         if sim:
-            if not app.sim:
+            app = sim_target(app, sim)
+            if app is None:
                 return self._send(404, {"error": "not available — no such sim or past event"})
-            app = app.sim.app
         body = {}
         if post:
             n = int(self.headers.get("Content-Length", 0))
@@ -3263,6 +3305,20 @@ def phone(app, key, op, d, post, origin="", code=""):
     return out
 
 
+def sim_target(live, which):
+    """The App a request's `sim=` asks for: "" the real event, "1" the
+    preview sim, "live" the live sim. None when that one is not running —
+    and never a quiet fall back to the real event, for the same reason as
+    _route: a tab that thinks it is in a sandbox must not write to the night."""
+    if not which:
+        return live
+    if which == "live":
+        return live.live_sim.app if live.live_sim else None
+    if which in ("1", "true", "True"):
+        return live.sim.app if live.sim else None
+    return None
+
+
 def _sweeper(app):
     while True:
         time.sleep(5)
@@ -3270,6 +3326,15 @@ def _sweeper(app):
             app.sweep()
         except Exception as e:           # never let the clock take the server down
             print("[sweep]", repr(e), flush=True)
+        # the live sim is played by real people, so the clock settles things
+        # in there the way it does on the night
+        ls = app.live_sim
+        if ls:
+            try:
+                ls.app.sweep()
+            except Exception as e:
+                if app.live_sim is ls:      # not just one stopped mid-sweep
+                    print("[sweep live sim]", repr(e), flush=True)
 
 
 def lan_ip():
@@ -3300,5 +3365,8 @@ def serve(data_dir="data", host="0.0.0.0", port=8000):
     print(f"  Referees   http://{ip}:{port}/r/{app.keys['referee']}")
     print(f"  Door       http://{ip}:{port}/d/{app.keys['door']}")
     print(f"  Admin      http://{ip}:{port}/a/{app.keys['admin']}\n")
+    if app.live_sim:
+        k = app.live_sim.app.keys
+        print(f"  Live sim   http://{ip}:{port}/a/{k['admin']}?sim=live  (still running)\n")
     print(f"  Data in {os.path.abspath(data_dir)}  (delete event.db to reset)\n")
     srv.serve_forever()

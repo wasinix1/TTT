@@ -324,15 +324,18 @@ const scoreLine = games => (games || []).map(([a, b]) => `${a}:${b}`).join(' · 
 /* The sandbox (tt/simulate.py) as a phone sees it: /?sim=1. Every request
    asks for the sim, the way the console's sim tab does, so a sandbox phone
    can never act on the real evening. It keeps its own name and cup on this
-   phone, and leaves out what reaches the outside: Telegram and pushes. */
-const SIM = new URLSearchParams(location.search).get('sim') === '1';
-const simq = sep => SIM ? sep + 'sim=1' : '';
+   phone, and leaves out what reaches the outside: Telegram and pushes.
+   /?sim=live is the live sim, played by real people at training: same page,
+   its own name and cup on this phone, apart from both the night and the sim. */
+const SIMV = (v => v === '1' || v === 'live' ? v : '')(new URLSearchParams(location.search).get('sim'));
+const SIM = !!SIMV;
+const simq = sep => SIM ? sep + 'sim=' + SIMV : '';
 
 let S = null;                      // /api/state, role public
 let V = null;                      // /api/me (tg only)
 let skew = 0;
 let busy = false;
-const ME_KEY = SIM ? 'ttt_me_sim' : 'ttt_me';
+const ME_KEY = SIM ? 'ttt_me_sim' + (SIMV === 'live' ? 'live' : '') : 'ttt_me';
 let me = null;                     // web: { event, player, key } — who this phone is
 let P = null;                      // web: /api/player — the key's person, scores, check-in
 const ui = {
@@ -346,7 +349,7 @@ const ui = {
   rank: {},                        // eid -> last known rank, for "up from 3rd"
   playingKey: '',
 };
-const CUP_KEY = SIM ? 'ttt_cup_sim' : 'ttt_cup';
+const CUP_KEY = SIM ? 'ttt_cup_sim' + (SIMV === 'live' ? 'live' : '') : 'ttt_cup';
 // tonight's code from the poster in the hall (/checkin?v=…): what lets this
 // phone check in and act, not only look (App.venue_ok). Kept for the evening,
 // and taken out of the address so a shared link does not carry it

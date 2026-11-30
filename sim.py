@@ -3936,6 +3936,122 @@ def test_the_sandbox_is_reachable_only_by_asking_for_it():
     shutil.rmtree(d)
 
 
+def test_the_live_sim_is_its_own_event():
+    """The live sim: an empty sandbox on links of its own, played by hand
+    by real people — training open play while the night's registrations sit
+    untouched. Its keys open nothing live and the live keys open nothing in
+    it; it outlasts a restart and is gone when stopped."""
+    print("\n[live sim]")
+    app, d = fresh()
+    sim_event(app, kind="open_play", config={"mode": "singles"})
+    add_player(app, "Real Person", 5)
+    Handler.app = app
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+
+    def call(method, path, body=None, key=None, h=None):
+        c = http.client.HTTPConnection("127.0.0.1", port)
+        h = dict(h or {})
+        if key:
+            h["X-Key"] = key
+        if body is not None:
+            h["Content-Type"] = "application/json"
+        c.request(method, path, json.dumps(body) if body is not None else None, h)
+        r = c.getresponse()
+        raw = r.read()
+        try:
+            return r.status, json.loads(raw)
+        except Exception:
+            return r.status, raw.decode()
+
+    live_key = app.keys["admin"]
+    check(call("GET", "/api/state?sim=live")[0] == 404,
+          "no live sim, no live sim — never the real event instead")
+    st, out = call("POST", "/api/action", {"op": "live_sim_start", "data": {}}, live_key)
+    check(st == 200 and out["sim"]["live"]["running"], "an admin can start one")
+    k = out["sim"]["live"]["keys"]
+    check(not set(k.values()) & set(app.keys.values()), "with keys of its own")
+    check(call("POST", "/api/action", {"op": "live_sim_start", "data": {}}, live_key)[0] == 400,
+          "starting it again does not throw away a session in progress")
+    check(app.sim is None, "and it is not the preview sim")
+
+    sb = call("GET", "/api/state?sim=live", key=k["admin"])[1]
+    check(sb["role"] == "admin" and not sb["cups"] and not sb["entrants"],
+          "it starts empty, and its own admin key runs it")
+    check(call("GET", "/api/state?sim=live", key=live_key)[1]["role"] == "public",
+          "the night's admin key is nobody in there")
+    check(call("GET", "/api/state", key=k["admin"])[1]["role"] == "public",
+          "and its admin key is nobody on the night")
+    check(call("POST", "/api/action?sim=live",
+               {"op": "add_cup", "data": {"name": "Nope"}}, live_key)[0] == 403,
+          "so the night's links cannot change it")
+
+    seq, before = app.store.seq, len(app.store.entrants)
+    out = call("POST", "/api/action?sim=live", {"op": "create_event", "data": {
+        "name": "Training", "cups": [{"name": "Open play", "entry": "single",
+                                       "kind": "open_play", "config": {"mode": "singles"}}],
+        "tables": [{"name": "T1"}, {"name": "T2"}]}}, k["admin"])
+    check(out[0] == 200, f"a cup with open play is set up in it ({out[1]})")
+    ls = app.live_sim.app
+    cup = ls.store.cup_order[0]
+    call("POST", "/api/action?sim=live", {"op": "update_cup",
+         "data": {"id": cup, "self_checkin": True, "player_scores": True}}, k["admin"])
+    call("POST", "/api/action?sim=live", {"op": "event_meta", "data": {"phase_pin": "live"}}, k["admin"])
+    for n in ("Ana", "Bo", "Cato"):
+        call("POST", "/api/action?sim=live", {"op": "admit",
+             "data": {"cup_id": cup, "kind": "single", "name": n + " Training"}}, k["door"])
+    st, out = call("POST", "/api/player?sim=live", {"op": "checkin",
+                   "data": {"cup_id": cup, "name": "Dilan Training"}})
+    check(st == 200 and out.get("key"), f"a phone checks itself in, no poster needed ({out})")
+    fid = ls.store.cups[cup].format_id
+    if ls.store.formats[fid].status == "setup":
+        call("POST", "/api/action?sim=live", {"op": "start_format", "data": {"id": fid}}, k["admin"])
+    ls.sweep()
+    m = next((ls.store.matches[t.match_id] for t in ls.store.tables.values() if t.match_id), None)
+    check(m is not None, "open play puts people on its tables")
+    check(call("POST", "/api/action?sim=live", {"op": "report", "data": {
+        "match_id": m.id, "games": [[11, 3]] * m.scoring.games_to_win()}}, k["referee"])[0] == 200,
+          "its referee link scores in it")
+    check(call("POST", "/api/action", {"op": "report", "data": {
+        "match_id": m.id, "games": [[11, 3]]}}, k["referee"])[0] == 403,
+          "and nowhere else")
+    check(app.store.seq == seq and len(app.store.entrants) == before
+          and not any("Training" in p.name for p in app.store.people.values()),
+          "the night's log, roster and directory never moved")
+
+    again = App(d)
+    check(again.live_sim and again.live_sim.app.keys == ls.keys
+          and len(again.live_sim.app.store.entrants) == 4,
+          "a restart picks it up where it was, on the same links")
+    again.live_sim.close()
+
+    bad = tempfile.mkdtemp()
+    os.makedirs(os.path.join(bad, "live-sim"))
+    open(os.path.join(bad, "live-sim", "event.db"), "wb").write(b"not a database" * 64)
+    real = App(bad)
+    check(real.live_sim is None and real.store is not None,
+          "a broken live sim on disk never keeps the real event from starting")
+    real.act("admin", "live_sim_start", {})
+    check(real.live_sim and not real.live_sim.app.store.cups,
+          "and starting a new one replaces it")
+    real.act("admin", "live_sim_stop", {})
+    shutil.rmtree(bad)
+
+    check(call("POST", "/api/action", {"op": "live_sim_stop", "data": {}}, live_key)[0] == 200
+          and call("GET", "/api/state?sim=live")[0] == 404
+          and not os.path.exists(os.path.join(d, "live-sim")),
+          "stopping it deletes it, and its links stop working")
+    st, out = call("POST", "/api/action", {"op": "live_sim_start", "data": {"copy": True}}, live_key)
+    c = app.live_sim.app.store
+    check(st == 200 and [x.name for x in c.cups.values()] == ["Open"] and not c.entrants
+          and out["sim"]["live"]["keys"] != k,
+          "started from tonight's cups it has the cups, nobody in them, and new links")
+    app.act("admin", "live_sim_stop", {})
+    srv.shutdown()
+    shutil.rmtree(d)
+
+
 def test_the_sandbox_has_a_phone():
     """The phone page works on the sandbox: pick a name, get a key without
     a poster to scan, enter a score — all in the sim, none of it live."""
@@ -4211,6 +4327,7 @@ if __name__ == "__main__":
     test_the_sandbox_has_a_phone()
     test_nobody_in_a_sandbox_shares_a_name()
     test_a_sandbox_needs_something_to_copy()
+    test_the_live_sim_is_its_own_event()
     import sim_telegram           # the Telegram layer, against a fake Bot API
     sim_telegram.run()
     print("\nall good\n")

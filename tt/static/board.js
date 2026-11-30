@@ -141,11 +141,12 @@ function howTo(S, bs) {
 
 /* The wall display can be pointed at the sandbox too — see tt/simulate.py.
    Same flag on every request, for the same reason. */
-const SIM = new URLSearchParams(location.search).get('sim') === '1';
+const SIMV = (v => v === '1' || v === 'live' ? v : '')(new URLSearchParams(location.search).get('sim'));
+const SIM = !!SIMV;
 // the door key, when the console opened this wall: it carries tonight's
 // code for the poster strip, and nothing else here uses it
 const DOOR = new URLSearchParams(location.search).get('d') || '';
-const simq = sep => (SIM ? sep + 'sim=1' : '');
+const simq = sep => (SIM ? sep + 'sim=' + SIMV : '');
 
 let last = -1, etag = null, shown = null;
 async function poll() {
