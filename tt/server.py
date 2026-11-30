@@ -82,7 +82,13 @@ class App:
                 self.store.append("table_set", {"number": n, "name": f"Table {n}"})
         self._rules_onto_cups()
         if os.path.isdir(simulate.live_dir(self)):
-            self.live_sim = simulate.open_live(self, App)
+            # a broken sandbox must never keep the real event from starting:
+            # it is left on disk, unopened, and the next start replaces it
+            try:
+                self.live_sim = simulate.open_live(self, App)
+            except Exception as e:
+                print("[live sim] not reopened:", repr(e), flush=True)
+                self.live_sim = None
 
     def _rules_onto_cups(self):
         """Players' own results were once one switch for the whole event.

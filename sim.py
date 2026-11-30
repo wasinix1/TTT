@@ -4026,6 +4026,18 @@ def test_the_live_sim_is_its_own_event():
           "a restart picks it up where it was, on the same links")
     again.live_sim.close()
 
+    bad = tempfile.mkdtemp()
+    os.makedirs(os.path.join(bad, "live-sim"))
+    open(os.path.join(bad, "live-sim", "event.db"), "wb").write(b"not a database" * 64)
+    real = App(bad)
+    check(real.live_sim is None and real.store is not None,
+          "a broken live sim on disk never keeps the real event from starting")
+    real.act("admin", "live_sim_start", {})
+    check(real.live_sim and not real.live_sim.app.store.cups,
+          "and starting a new one replaces it")
+    real.act("admin", "live_sim_stop", {})
+    shutil.rmtree(bad)
+
     check(call("POST", "/api/action", {"op": "live_sim_stop", "data": {}}, live_key)[0] == 200
           and call("GET", "/api/state?sim=live")[0] == 404
           and not os.path.exists(os.path.join(d, "live-sim")),
