@@ -121,7 +121,10 @@ def view(bot, uid):
                 "id": r.id, "cup_id": r.cup_id, "cup": cup.name if cup else "",
                 "kind": r.kind, "status": r.status, "rsvp": r.rsvp,
                 "partner": r.partner_name or (mate.name if mate else ""),
-                "drawn": bool(mate)})
+                "drawn": bool(mate),
+                # on a waiting list: where (docs/plan-door-challenge-friction.md 1b)
+                "place": (next((i for i, x in enumerate(s.waiting_list(r.cup_id, r.status), 1)
+                                if x.id == r.id), 0) if r.status in s.LISTS else 0)})
         if phase in ("announced", "registration"):
             taken = {r.cup_id for r in me.regs}
             for cid in s.cup_order:
@@ -167,6 +170,8 @@ def view(bot, uid):
         if me.person:
             from .play import live_match, rules_for
             out["rules"] = rules_for(s, me.person.id)
+            # Fordern (plan 2): the same as the web page's
+            out["challenges"] = app.challenge_view(me.person.id)
             from .play import fix_view
             out["fixable"] = fix_view(app, me.person.id)
             m, _ = live_match(s, me.person.id)
@@ -265,6 +270,7 @@ def act(bot, user, op, d):
         out = c.register(uid, d.get("cup_id") or "", d.get("kind") or "s", name,
                          " ".join(str(d.get("partner") or "").split())[:60])
         toast = ("Du bist schon dabei" if out.get("already")
+                 else f"Voll — Warteliste, Platz {out.get('place')}" if out.get("status") == "prewait"
                  else f"Mit {out['matched_with']} zugelost ✓" if out.get("matched_with")
                  else "Angemeldet ✓")
     elif op == "join":
@@ -274,6 +280,7 @@ def act(bot, user, op, d):
                          " ".join(str(d.get("partner") or "").split())[:60])
         toast = ("Du bist schon dabei" if out.get("already")
                  else "Partner:in gesucht — wir sagen Bescheid" if out.get("waiting")
+                 else f"Voll — Warteliste, Platz {out['waitlist']}" if out.get("waitlist")
                  else f"Dabei in {out['cup']} ✓")
     elif op == "drop":
         reg = c._my_reg(uid, d.get("id") or "")
@@ -299,8 +306,10 @@ def act(bot, user, op, d):
             toast = "Gute Heimfahrt!" if d.get("on") else "Schön, dass du noch da bist"
     elif op == "score":
         try:
-            games = [[int(a), int(b)] for a, b in d.get("games") or []]
-        except (TypeError, ValueError):
+            # a cup that asks for sets sends the result alone: [won, lost]
+            games = ([[1, 0]] * int(d["sets"][0]) + [[0, 1]] * int(d["sets"][1])
+                     if d.get("sets") else [[int(a), int(b)] for a, b in d.get("games") or []])
+        except (TypeError, ValueError, IndexError, KeyError):
             raise ValueError("Das sind keine Punkte.")
         if not games or any(not (0 <= x <= 99) for g in games for x in g):
             raise ValueError("Das sind keine Punkte.")
@@ -323,8 +332,10 @@ def act(bot, user, op, d):
         if not pid:
             raise ValueError("Das kannst nur du selbst korrigieren.")
         try:
-            games = [[int(a), int(b)] for a, b in d.get("games") or []]
-        except (TypeError, ValueError):
+            # a cup that asks for sets sends the result alone: [won, lost]
+            games = ([[1, 0]] * int(d["sets"][0]) + [[0, 1]] * int(d["sets"][1])
+                     if d.get("sets") else [[int(a), int(b)] for a, b in d.get("games") or []])
+        except (TypeError, ValueError, IndexError, KeyError):
             raise ValueError("Das sind keine Punkte.")
         r = bot.system("score_fix", {"person_id": pid, "via": "telegram",
                                      "match_id": d.get("match_id"), "games": games})
@@ -334,6 +345,18 @@ def act(bot, user, op, d):
                  "sent": f"Korrektur gesendet — {r.get('opponent', '')} bestätigt",
                  "agreed": "Korrigiert ✓",
                  "disputed": "Passt nicht zusammen — sag der Orga Bescheid"}[r["status"]]
+    elif op in ("challenge", "challenge_answer"):
+        pid = c._person(uid)
+        if not pid:
+            raise ValueError("Wir kennen dich hier noch nicht.")
+        if op == "challenge":
+            r = bot.system("challenge", {"person_id": pid, "to": d.get("to") or ""})
+        else:
+            r = bot.system("challenge_answer", {"person_id": pid, "id": d.get("id"),
+                                                "yes": bool(d.get("yes")),
+                                                "withdraw": bool(d.get("withdraw"))})
+        toast = {"open": "Gefordert — sie haben 10 Minuten", "accepted": "Angenommen ⚔️",
+                 "declined": "Abgelehnt", "withdrawn": "Abgesagt"}.get(r["state"], "Erledigt")
     elif op == "no_show":
         pid = c._person(uid)
         if not pid:

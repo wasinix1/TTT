@@ -9,15 +9,28 @@ class Scoring:
     best_of: int = 3
     points_to: int = 11
     win_by: int = 2
+    # What players are asked for (docs/plan-door-challenge-friction.md 3.2):
+    # "points", game by game, or "sets", the result alone in one tap (2:1).
+    # A sets-only result is stored as one [1, 0] or [0, 1] per set — a real
+    # game can never end 1:0, so it is unmistakable (is_sets) — which keeps
+    # the winner, set difference and two sides agreeing exactly as they
+    # were, and invents no points. Standings in a sets cup ignore points.
+    detail: str = "points"
 
     def games_to_win(self) -> int:
         return self.best_of // 2 + 1
 
+    def sets_only(self) -> bool:
+        return self.detail == "sets"
+
     def to_dict(self):
         # by hand: this runs for every row of every running order, and
         # dataclasses.asdict is a deep copy that costs ten times as much
-        return {"best_of": self.best_of, "points_to": self.points_to,
-                "win_by": self.win_by}
+        d = {"best_of": self.best_of, "points_to": self.points_to,
+             "win_by": self.win_by}
+        if self.detail == "sets":
+            d["detail"] = "sets"
+        return d
 
     @staticmethod
     def from_dict(d):
@@ -26,7 +39,27 @@ class Scoring:
             best_of=int(d.get("best_of", 3)),
             points_to=int(d.get("points_to", 11)),
             win_by=int(d.get("win_by", 2)),
+            detail="sets" if d.get("detail") == "sets" else "points",
         )
+
+
+def is_sets(games) -> bool:
+    """Whether a score is a sets-only result: one [1, 0] or [0, 1] per set."""
+    return bool(games) and all(sorted(g) == [0, 1] for g in games)
+
+
+def sets_games(won, lost):
+    """A sets-only result as stored: the winner's sets first, so the two
+    sides reporting the same result report the same thing."""
+    return [[1, 0]] * int(won) + [[0, 1]] * int(lost)
+
+
+def score_line(games, sep=" "):
+    """A score as people read it: "11:7 11:5", or "2:1" for sets only."""
+    if is_sets(games):
+        w = sum(1 for a, b in games if a > b)
+        return f"{w}:{len(games) - w}"
+    return sep.join(f"{a}:{b}" for a, b in games)
 
 
 @dataclass
@@ -156,6 +189,19 @@ class Cup:
     # open play: minutes past "running long" after which a match nobody
     # entered anything for is dropped (tt/play.py drop_unentered); 0 waits
     void_after_min: Optional[int] = None
+    # How long past the event's start an entry made ahead holds its place
+    # (docs/plan-door-challenge-friction.md 1b). Once it is up, every entry
+    # still expected and not in the hall lapses, and the waiting list moves
+    # up. None is the default, HOLD_MIN; 0 holds them all evening. Minutes
+    # after the start rather than a clock time, so it carries over to the
+    # next event with the cup. Only a cup with a limit lapses anybody:
+    # without one there is nothing to free.
+    hold_min: Optional[int] = None
+    # Fordern (plan 2): in open play, one entry may challenge another to
+    # be its next opponent. Off unless the cup says so; `challenge_auto`
+    # makes every challenge accepted without asking, for a friendly night.
+    challenges: Optional[bool] = None
+    challenge_auto: Optional[bool] = None
 
     def to_dict(self):
         return asdict(self)
@@ -177,7 +223,14 @@ class Registration:
     partner_strength: float = 5.0
     team_name: str = ""
     note: str = ""
-    status: str = "pending"        # pending | confirmed | dropped | duplicate | cancelled
+    # pending | confirmed | dropped | duplicate | cancelled, and the two
+    # waiting lists (docs/plan-door-challenge-friction.md 1b):
+    #   prewait  signed up from home while the cup was full. Holds no place;
+    #            before the doors open it moves up to pending
+    #   waitlist in the hall, waiting for a place. Holds no place; it is the
+    #            only way into a full cup once the doors are open
+    #   lapsed   was pending, did not come by the cup's hold time
+    status: str = "pending"
     entrant_id: Optional[str] = None
     matched_with: Optional[str] = None   # kind = seeking: the other one looking
     created_ts: float = 0.0
@@ -205,6 +258,22 @@ class Registration:
     partner_token: str = ""
     partner_tg_id: Optional[int] = None
     partner_holder: str = ""
+    # Where it stands on a waiting list: the seq of the event that put it at
+    # the back of one. Checking in from the pre list keeps it (signing up
+    # early counts, once you are here); anything that sends somebody to the
+    # back of a list sets it anew.
+    wait_seq: int = 0
+    # In the hall without a place in the cup yet: on the live list, or a lone
+    # seeker who checked in and waits for a partner. Never lapses.
+    present: bool = False
+    # who the partner is, settled at the door when a pair joins the live list
+    partner_person_id: Optional[str] = None
+    # Going home and coming back to a full cup: the entry it returns, rather
+    # than a new one, so tonight's results stay theirs
+    rejoin: bool = False
+    # the desk has to say who somebody is before they can move up
+    desk: bool = False
+    promoted_ts: Optional[float] = None   # when a waiting list moved it up
 
     def to_dict(self):
         d = asdict(self)

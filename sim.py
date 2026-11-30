@@ -676,7 +676,8 @@ def test_the_desk_payload():
 
     desk = app.desk_state("door")
     check(desk["cups"][0]["id"] == cup and set(desk["cups"][0]) == {"id", "name", "entry", "registration",
-                                                                   "max_entrants", "taken"},
+                                                                   "max_entrants", "taken",
+                                                                   "waiting", "prewait", "hold_ts"},
           "the desk gets the cups and only what it needs of them")
     check(sum(r["status"] == "pending" for r in desk["registrations"]) == 1,
           "the one entry still expected")
@@ -4330,4 +4331,6 @@ if __name__ == "__main__":
     test_the_live_sim_is_its_own_event()
     import sim_telegram           # the Telegram layer, against a fake Bot API
     sim_telegram.run()
+    import sim_door               # the door, waiting lists, results, challenges
+    sim_door.run()
     print("\nall good\n")

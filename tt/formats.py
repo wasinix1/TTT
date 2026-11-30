@@ -375,7 +375,10 @@ def _record(store, fid, group=None):
     return rec
 
 
-def _table(store, rec, eids, extra=None):
+def _table(store, rec, eids, extra=None, points=True):
+    """`points`: whether point difference breaks ties. Not in a cup that
+    asks for sets only, even where somebody entered points: only some did,
+    and a tiebreak only some teams can have is no tiebreak."""
     rows = []
     for eid in eids:
         r = rec.get(eid, dict(played=0, won=0, lost=0, gw=0, gl=0, pw=0, pl=0))
@@ -383,7 +386,8 @@ def _table(store, rec, eids, extra=None):
             "entrant_id": eid, "name": store.entrant_name(eid),
             "played": r["played"], "won": r["won"], "lost": r["lost"],
             "games": f"{r['gw']}:{r['gl']}", "game_diff": r["gw"] - r["gl"],
-            "points": f"{r['pw']}:{r['pl']}", "point_diff": r["pw"] - r["pl"],
+            "points": f"{r['pw']}:{r['pl']}" if points else "",
+            "point_diff": r["pw"] - r["pl"] if points else 0,
         }
         row["withdrawn"] = store.withdrawn(eid)
         if extra:
@@ -447,7 +451,7 @@ def _clash_cost(seeded, group_of):
     return cost
 
 
-def _rank_head_to_head(store, fid, group, rows):
+def _rank_head_to_head(store, fid, group, rows, points=True):
     """Order a group table the way a round robin is decided: on wins, and
     among people level on wins, by the matches between just those people —
     wins, then game difference, then point difference among them. A tie the
@@ -465,7 +469,7 @@ def _rank_head_to_head(store, fid, group, rows):
                 continue
             gw = sum(1 for g in m.games if g[0] > g[1])
             gl = sum(1 for g in m.games if g[1] > g[0])
-            pd = sum(g[0] - g[1] for g in m.games)
+            pd = sum(g[0] - g[1] for g in m.games) if points else 0
             win = m.entrant_a if m.winner == "a" else m.entrant_b
             rec[win][0] += 1
             rec[m.entrant_a][1] += gw - gl
@@ -721,6 +725,29 @@ class OpenPlay(Format):
             return w_rematch * meets.get(frozenset((a.entrant_id, b.entrant_id)), 0)
 
         found = anchor_pair(entries, dist, tol, penalty)
+        # Fordern (plan 2): an accepted challenge fixes the opponent, never
+        # the place in the line. It is seated when one of the two is where
+        # the anchor is — the longest waiter, or whoever is first to have
+        # anybody to play — and the other is free; otherwise the anchor
+        # plays as ever and the challenge waits for the next turn. No
+        # tolerance and no rematch penalty: they asked for this opponent.
+        ch = self.challenge_pairs(store)
+        if ch:
+            at = {q.entrant_id: i for i, q in enumerate(entries)}
+            upto = at[found[0].entrant_id] if found else -1
+            best = None
+            for cid, (x, y) in ch.items():
+                if x in at and y in at:
+                    i = min(at[x], at[y])
+                    if i <= upto and (best is None or i < best[0]):
+                        best = (i, cid, x, y)
+            if best:
+                _, cid, x, y = best
+                return Proposal(self.id, create=dict(
+                    format_id=self.id, entrant_a=x, entrant_b=y,
+                    label="Challenge", meta={"phase": "open", "challenge": cid},
+                    scoring=self.scoring().to_dict(),
+                ), entrants=[x, y])
         if not found:
             return None
         a, b = found
@@ -729,6 +756,13 @@ class OpenPlay(Format):
             label="Open play", meta={"phase": "open"},
             scoring=self.scoring().to_dict(),
         ), entrants=[a.entrant_id, b.entrant_id])
+
+    def challenge_pairs(self, store):
+        """Accepted challenges in this draw still to be seated: id -> (from, to)."""
+        if self.mode() == "scramble" or not getattr(store, "challenges", None):
+            return {}
+        return {c["id"]: (c["from"], c["to"]) for c in store.active_challenges(self.id)
+                if store.challenge_state(c) == "accepted"}
 
     # -- scramble doubles: four solo entrants, partners assigned on the spot
     def _scramble(self, store, entries, force=False):
@@ -809,7 +843,8 @@ class OpenPlay(Format):
         # a plain table — wins, then games, then points — for whoever wants
         # to be on top of it. The form pairing uses stays the pairing's own:
         # it is a tool for balanced matches, not a score to show anybody
-        return [{"group": "Open play", "rows": _table(store, rec, ids)}]
+        return [{"group": "Open play",
+                 "rows": _table(store, rec, ids, points=not self.scoring().sets_only())}]
 
     def is_complete(self, store):
         return False
@@ -987,8 +1022,9 @@ class GroupStage(Format):
                    if any(m.meta.get("group") == gname
                           and e in (m.entrant_a, m.entrant_b)
                           for m in store.matches.values() if m.format_id == self.id)]
+            pts = not self.scoring().sets_only()
             rows = _rank_head_to_head(store, self.id, gname,
-                                      _table(store, rec, ids))
+                                      _table(store, rec, ids, points=pts), points=pts)
             out.append({"group": f"Group {gname}", "rows": rows})
         return out
 
@@ -1114,7 +1150,8 @@ class Swiss(Format):
         out = {}
         for e in self.entrant_ids:
             r = rec.get(e)
-            out[e] = (r["won"], r["gw"] - r["gl"], r["pw"] - r["pl"]) if r else (0, 0, 0)
+            pts = 0 if self.scoring().sets_only() else (r["pw"] - r["pl"] if r else 0)
+            out[e] = (r["won"], r["gw"] - r["gl"], pts) if r else (0, 0, 0)
         return out
 
     def _rounds_done(self, store):
@@ -1502,7 +1539,8 @@ class Swiss(Format):
             buch = sum(wins.get(o, 0) for o in r.get("opp", []))
             return {"buchholz": buch}
 
-        rows = _table(store, rec, self.entrant_ids, extra=extra)
+        rows = _table(store, rec, self.entrant_ids, extra=extra,
+                      points=not self.scoring().sets_only())
         rows.sort(key=lambda x: (-x["won"], -x.get("buchholz", 0),
                                  -x["game_diff"], -x["point_diff"]))
         for i, r in enumerate(rows, 1):

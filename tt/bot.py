@@ -32,6 +32,7 @@ def button(text, data):
 _FIXED = {
     "Final": "Finale", "Semi-final": "Halbfinale", "Quarter-final": "Viertelfinale",
     "Third place": "Spiel um Platz 3", "Scramble doubles": "Zufallsdoppel",
+    "Challenge": "Forderung",
     "Open play": "", "Swiss": "", "Manual": "", "Manual entry": "",
 }
 _PATTERNS = [
@@ -141,7 +142,30 @@ def announce_preview(p, details, has_url):
 
 
 def best_of(m):
+    if m.scoring.sets_only():
+        return f"Best of {m.scoring.best_of}"
     return f"Best of {m.scoring.best_of} bis {m.scoring.points_to}"
+
+
+def sets_keyboard(m):
+    """A cup that asks for the result alone: every result this best-of can
+    end in, one tap each, the player's own sets first (plan 3.2)."""
+    need = m.scoring.games_to_win()
+    res = [(need, l) for l in range(need)] + [(w, need) for w in range(need - 1, -1, -1)]
+    half = (len(res) + 1) // 2
+    row = lambda xs: [button(f"{w}:{l}", f"ks:{w}-{l}") for w, l in xs]
+    return [row(res[:half]), row(res[half:])]
+
+
+def sets_from_text(games, m):
+    """'2:1' typed in a cup that asks for sets: that result, as stored."""
+    if not m or not m.scoring.sets_only() or len(games) != 1:
+        return games
+    w, l = games[0]
+    need = m.scoring.games_to_win()
+    if max(w, l) == need and min(w, l) < need:
+        return [[1, 0]] * w + [[0, 1]] * l
+    return games
 
 
 def _side_of(m, pid):
@@ -153,7 +177,8 @@ def _mine(games, side):
 
 
 def games_line(games):
-    return " · ".join(f"{a}:{b}" for a, b in games)
+    from .models import score_line
+    return score_line(games, " · ")
 
 
 def sent_line(r):
@@ -232,7 +257,10 @@ def text_go(app, m, pid, table, multi, scores):
     lines = [f"🏓 <b>Du bist dran — {esc(table_de(table))}</b>",
              (f"mit {esc(', '.join(mates))} " if mates else "") + f"gegen {esc(opp)}",
              esc(" · ".join(where + [best_of(m)]))]
-    if scores:
+    if scores and m.scoring.sets_only():
+        lines += ["", "<i>Nach dem Spiel einfach antippen, wie es ausgegangen ist — "
+                      "eure Sätze zuerst. Punkte gehen auch: 11:7 9:11 11:5</i>"]
+    elif scores:
         lines += ["", "<i>Nach dem Spiel einfach das Ergebnis hier eintippen, "
                       "z. B. 11:7 9:11 11:5</i>"]
     return "\n".join(lines)
@@ -269,6 +297,42 @@ def reminder(app, r, cup, start, now):
              f"Du bist angemeldet: {esc(cup.name if cup else '')}{_reg_detail(s, r)}. Kommst du?"]
     kb = [[button("👍 Bin dabei", f"y:{r.id}"), button("Kann nicht", f"yn:{r.id}")]]
     return "\n".join(lines), kb
+
+
+def promoted(app, r, cup):
+    """A place came free and the waiting list moved them up."""
+    s = app.store
+    name = esc(cup.name if cup else "")
+    if r.status == "confirmed":
+        return (f"🎉 <b>Ihr seid drin — {name}.</b>\n"
+                "Ein Platz ist frei geworden. Die Wand ruft euch auf.")
+    start = s.starts_at_ts()
+    hold = s.hold_ts(cup)
+    when = (f" — startet {datetime.fromtimestamp(start).strftime('%H:%M')}" if start else "")
+    by = (f" Bitte bis {datetime.fromtimestamp(hold).strftime('%H:%M')} vor Ort einchecken,"
+          " sonst geht der Platz weiter." if hold else "")
+    return (f"🎉 <b>Ein Platz ist frei: ihr seid angemeldet für {name}</b>{when}.\n"
+            f"Kommt vorbei und checkt am Eingang ein.{by}")
+
+
+def challenge(app, c):
+    """Fordern: somebody wants to play you next. Silence is a no."""
+    s = app.store
+    text = (f"⚔️ <b>{esc(s.entrant_name(c['from']))} fordern euch</b>\n"
+            "Als nächstes Spiel — sobald ihr in der Reihe dran seid. "
+            "Keine Antwort in 10 Minuten heißt nein.")
+    return text, [[button("Annehmen", f"f+:{c['id']}"), button("Nein", f"f-:{c['id']}")]]
+
+
+CHALLENGE_SETTLED = {
+    "accepted": "⚔️ Angenommen — ihr spielt als Nächstes gegeneinander, sobald ihr dran seid.",
+    "on": "⚔️ Angenommen — ihr spielt gerade gegeneinander.",
+    "played": "⚔️ Gespielt.",
+    "declined": "Abgelehnt.",
+    "expired": "Keine Antwort — die Forderung ist verfallen.",
+    "withdrawn": "Zurückgezogen.",
+    "gone": "Erledigt.",
+}
 
 
 def thanks(app, ents):
@@ -375,7 +439,7 @@ class Conversation:
         person = s.person_by_tg(uid)
         regs = [r for r in (s.registrations[i] for i in s.registration_order
                             if i in s.registrations)
-                if r.status not in ("dropped", "duplicate", "cancelled")
+                if r.status not in ("dropped", "duplicate", "cancelled", "lapsed")
                 and (r.tg_id == uid or (person and r.person_id == person.id))]
         pids = {p.id for p in s.players.values()
                 if person and p.person_id == person.id}
@@ -579,11 +643,18 @@ class Conversation:
             if reg:
                 shown = True
                 done = reg.status == "confirmed"
-                lines.append(f"✓ <b>{esc(cup.name)}</b>{_reg_detail(s, reg)}"
-                             + (" — bestätigt" if done else ""))
+                listed = reg.status in s.LISTS
+                place = (next((i for i, x in enumerate(s.waiting_list(cid, reg.status), 1)
+                               if x.id == reg.id), 0) if listed else 0)
+                lines.append((f"⏳ <b>{esc(cup.name)}</b>{_reg_detail(s, reg)} — Warteliste, Platz {place}"
+                              if listed else
+                              f"✓ <b>{esc(cup.name)}</b>{_reg_detail(s, reg)}"
+                              + (" — bestätigt" if done else "")))
+                if reg.status == "prewait":
+                    lines.append("Kommt trotzdem vorbei — wer da ist, rückt nach.")
                 if reg.rsvp == "yes":
                     lines[-1] += " · 👍"
-                if not done:
+                if not done and reg.status != "waitlist":
                     kb.append([button(f"✓ {cup.name} · abmelden …", f"x?:{reg.id}")])
             elif cup.registration == "open" and not s.shows_console():
                 shown = True
@@ -631,6 +702,7 @@ class Conversation:
                     out.update(table=table_de(t), match=m.id, opponent=opp, partners=mates,
                                label=label_de(m.label), best_of=best_of(m),
                                bo=m.scoring.best_of, need=m.scoring.games_to_win(),
+                               sets=m.scoring.sets_only(),
                                table_no=t.number, since=m.started_ts)
                     break
         elif st in ("waiting", "drawn"):
@@ -649,7 +721,15 @@ class Conversation:
     def _card_live(self, me, kb, coarse=False):
         s = self.store
         if not me.ents:
-            waiting = [r for r in me.regs if r.status == "pending"]
+            listed = [r for r in me.regs if r.status == "waitlist"]
+            if listed:
+                r = listed[0]
+                cup = s.cups.get(r.cup_id)
+                place = next((i for i, x in enumerate(s.waiting_list(r.cup_id, "waitlist"), 1)
+                              if x.id == r.id), 0)
+                return [f"⏳ <b>Warteliste · {place}.</b> {esc(cup.name if cup else '')} — "
+                        "wir rufen euch, sobald ein Platz frei wird."]
+            waiting = [r for r in me.regs if r.status in ("pending", "prewait")]
             if waiting:
                 cup = s.cups.get(waiting[0].cup_id)
                 return [f"Du stehst auf der Liste für <b>{esc(cup.name if cup else '')}</b> — "
@@ -918,6 +998,23 @@ class Conversation:
         # results
         if verb in ("k+", "k-"):
             return self.on_claim_answer(uid, int(arg or 0), verb == "k+", mid)
+        if verb in ("f+", "f-"):
+            pid = self._person(uid)
+            if not pid:
+                return "Das ist nicht eure Forderung."
+            r = self.bot.system("challenge_answer", {"person_id": pid, "id": int(arg or 0),
+                                                     "yes": verb == "f+"})
+            self.bot.changed()
+            return {"accepted": "Angenommen ⚔️", "declined": "Abgelehnt"}.get(r["state"], "Erledigt")
+        if verb == "ks":
+            # one tap on a result in a cup that asks for sets
+            try:
+                w, l = (int(x) for x in (arg or "").split("-"))
+            except ValueError:
+                return ""
+            if not self.on_score(uid, [[1, 0]] * w + [[0, 1]] * l):
+                return "Gerade läuft kein Spiel von dir."
+            return ""
         if verb == "kw":
             done = self.withdraw(uid, int(arg or 0))
             self.edit(uid, mid, "↩ Zurückgezogen — tipp einfach das richtige Ergebnis ein."
@@ -933,7 +1030,7 @@ class Conversation:
             ok = reg and (reg.tg_id == uid or (me.person and reg.person_id == me.person.id))
         if not ok:
             raise ValueError("Das ist nicht deine Anmeldung.")
-        if not any_status and reg.status != "pending":
+        if not any_status and reg.status not in ("pending", "prewait"):
             raise ValueError("Die ist schon am Eingang bestätigt.")
         return reg
 
@@ -1041,6 +1138,10 @@ class Conversation:
         extra = (f"\nDu spielst mit <b>{esc(out['matched_with'])}</b>."
                  if out.get("matched_with") else "")
         notice = f"✓ Angemeldet für <b>{esc(out['cup'])}</b>.{extra}"
+        if out.get("status") == "prewait":
+            notice = (f"⏳ <b>{esc(out['cup'])}</b> ist voll — du stehst auf der Warteliste "
+                      f"(Platz {out.get('place', '?')}). Wird ein Platz frei, sagen wir dir "
+                      "Bescheid. Kommt trotzdem vorbei — wer da ist, rückt nach.")
         if mid:
             self.refresh(uid, mid, notice)
         else:
@@ -1121,6 +1222,12 @@ class Conversation:
     def on_score(self, uid, games_mine):
         """A score typed into the chat. False if it was not one after all
         (they are not playing), so it goes to the orga instead."""
+        from . import play
+        pid = self._person(uid)
+        if pid:
+            with self.store.lock:
+                m, _ = play.live_match(self.store, pid)
+            games_mine = sets_from_text(games_mine, m)
         r = self.claim(uid, games_mine)
         st = r["status"]
         if st in ("not_playing", "off"):

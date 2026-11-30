@@ -178,10 +178,14 @@ class App:
         is open."""
         s = self.store
         with s.lock:
+            s.actor = "system"
+            # the hold time passing frees places nobody acted on
+            if self._promote():
+                self._relabel()
+                dispatch.tick(s)
             if not any(c["state"] == "open" for c in s.claims.values()) \
                     and not any(t.match_id for t in s.tables.values()):
                 return False
-            s.actor = "system"
             try:
                 now = now or s.clock()
                 wrote = play.sweep(self, now)
@@ -327,6 +331,17 @@ class App:
                 "cups": [self._public_cup(c, phase)
                          for c in (s.cups[i] for i in s.cup_order if i in s.cups)],
             }
+
+    def _door_count(self, c):
+        """The wall's line for a cup with a limit, once the doors are open:
+        places taken and how many wait in the hall (plan 1a). Before the
+        doors how full a cup is stays off the public side, as it always has;
+        in the hall it is what the poster cannot print."""
+        s = self.store
+        if not c.max_entrants or not s.shows_console():
+            return {}
+        return {"door": {"taken": s.cup_taken(c.id), "max": c.max_entrants,
+                         "waiting": len(s.waiting_list(c.id, "waitlist"))}}
 
     def _tg_name(self):
         tg = self.telegram
@@ -477,7 +492,12 @@ class App:
                 "event": {k: s.event.get(k, "") for k in ("name", "starts_at", "venue")},
                 "phase": s.phase(), "now": time.time(),
                 "cups": [{**{k: c[k] for k in ("id", "name", "entry", "registration", "max_entrants")},
-                          "taken": s.cup_taken(c["id"])}
+                          "taken": s.cup_taken(c["id"]),
+                          # the waiting lists, and whether the doors can free
+                          # the places of those who never came
+                          "waiting": len(s.waiting_list(c["id"], "waitlist")),
+                          "prewait": len(s.waiting_list(c["id"], "prewait")),
+                          "hold_ts": s.hold_ts(s.cups[c["id"]])}
                          for c in (s.cups[i].to_dict() for i in s.cup_order if i in s.cups)],
                 "registrations": [reg_dto(r) for r in regs],
                 "entrants": ents,
@@ -486,6 +506,8 @@ class App:
                 "activity": self.activity(40),
                 # the poster for the hall is there while players act at all
                 "self_checkin": bool(self.self_run_cups()),
+                # a door poster of its own for each cup players check into
+                "poster_cups": [{"id": c.id, "name": c.name} for c in self.checkin_cups()],
                 "checkin_code": self.checkin_code(),
             }
 
@@ -605,7 +627,8 @@ class App:
                 "tables": tables,
                 "cups": [{**s.cups[c].to_dict(),
                           # how many have put their name down stays off the public side
-                          **({"taken": s.cup_taken(c)} if role in ("admin", "door") else {})}
+                          **({"taken": s.cup_taken(c)} if role in ("admin", "door") else {}),
+                          **self._door_count(s.cups[c])}
                          for c in s.cup_order if c in s.cups],
                 "board": boards,
                 "idle_tables": board.idle_reservations(s) if role == "admin" else [],
@@ -672,7 +695,11 @@ class App:
             try:
                 out = fn(p)
                 self._relabel()
+                # a place this freed goes to whoever waits for it, as the
+                # system's doing rather than the caller's
                 s.actor = "system"
+                if self._promote():
+                    self._relabel()
                 dispatch.tick(s)
             finally:
                 s.actor = "system"
@@ -836,6 +863,9 @@ class App:
             return self._withdraw_everywhere(e, p.get("person_id"), want_out)
         if want_out == (not e.active):
             return {"entrant_id": e.id, "withdrawn": want_out, "walkovers": 0}
+        cup = s.cups.get(e.cup_id)
+        if not want_out and p.get("queue") and cup and not self._cup_open(cup):
+            return self._rejoin_list(e, cup)
         owed = [m for m in s.matches.values()
                 if m.status in ("pending", "live") and m.is_filled()
                 and e.id in (m.entrant_a, m.entrant_b)] if want_out else []
@@ -843,6 +873,60 @@ class App:
         s.append("entrant_update", {"id": e.id, "active": not want_out})
         return {"entrant_id": e.id, "name": e.name, "withdrawn": want_out,
                 "walkovers": len(owed), "freed_tables": freed}
+
+    def _rejoin_list(self, e, cup):
+        """Back from going home to a cup that filled up meanwhile: the back
+        of the live list, with the entry they had, so tonight's results stay
+        theirs. Their place went to somebody who was waiting for it."""
+        s = self.store
+        have = next((r for r in s.waiting_list(cup.id, "waitlist")
+                     if r.rejoin and r.entrant_id == e.id), None)
+        if have:
+            return {"entrant_id": e.id, "withdrawn": True, "waitlist": self.wait_place(have)}
+        ps = [s.players[q] for q in e.player_ids if q in s.players]
+        rid = s.new_id("R", s.registrations)
+        s.append("registration_add", {
+            "id": rid, "cup_id": cup.id, "kind": "pair" if len(ps) == 2 else "single",
+            "name": s.full_name(ps[0]) if ps else e.name,
+            "partner_name": s.full_name(ps[1]) if len(ps) == 2 else "",
+            "team_name": e.name if len(ps) == 2 else "",
+            "status": "waitlist", "present": True, "rejoin": True, "entrant_id": e.id,
+            "person_id": ps[0].person_id if ps else None,
+            "partner_person_id": ps[1].person_id if len(ps) == 2 else None,
+            "distinct": True, "ts": time.time()})
+        r = s.registrations[rid]
+        return {"entrant_id": e.id, "withdrawn": True, "waitlist": self.wait_place(r)}
+
+    def waiting_for(self, person_id):
+        """This person's entries waiting tonight: on a live waiting list
+        (where, in which cup, and whether the draw has started without them),
+        or checked in alone and waiting for a partner."""
+        s = self.store
+        out = []
+        for i in s.registration_order:
+            r = s.registrations.get(i)
+            if not r or person_id not in (r.person_id, r.partner_person_id):
+                continue
+            cup = s.cups.get(r.cup_id)
+            if r.status == "waitlist":
+                out.append({"id": r.id, "cup": cup.name if cup else "", "cup_id": r.cup_id,
+                            "place": self.wait_place(r), "kind": r.kind, "desk": r.desk,
+                            "closed": self._checkin_closed(cup)})
+            elif r.status == "pending" and r.present and r.kind == "seeking" and not r.matched_with:
+                out.append({"id": r.id, "cup": cup.name if cup else "", "cup_id": r.cup_id,
+                            "place": 0, "kind": "partner", "desk": False, "closed": ""})
+        return out
+
+    def op_leave_list(self, p):
+        """Off a waiting list: from the phone of somebody on it."""
+        s = self.store
+        r = s.registrations.get(p.get("id") or "")
+        if not r or p.get("person_id") not in (r.person_id, r.partner_person_id):
+            raise PermissionError("only they can change that")
+        if r.status not in s.LISTS and not (r.status == "pending" and r.present):
+            return {}
+        s.append("registration_update", {"id": r.id, "status": "cancelled"})
+        return {}
 
     def _withdraw_everywhere(self, e, person_id, want_out):
         """Gone home from every cup, not just this one. For a pair it has to
@@ -1025,6 +1109,387 @@ class App:
         return f"{cup.name} ist leider bereits voll belegt." + (
             f" Andere Cups: {', '.join(others)}." if others else "")
 
+    # ------------------------------------------------- the waiting lists
+    #
+    # docs/plan-door-challenge-friction.md 1b. Nobody gets into a cup's
+    # pool without being in the hall: a full cup puts an entry from home on
+    # the pre list (prewait), which before the doors can only move up to an
+    # ordinary entry still to check in, and somebody in the hall on the live
+    # list (waitlist), which is the only way in once the doors are open.
+    # Neither holds a place (Store.cup_taken counts pending and the pool).
+    # Moving up is derived, like the queue: `_promote` runs after every
+    # action and on the sweeper, and writes ordinary events, so undo and the
+    # log work as for everything else.
+
+    def _cup_open(self, cup, seeking=False):
+        """Whether one more entry goes straight in: a place, and nobody on
+        the list that is moving now waiting ahead of it."""
+        s = self.store
+        if not cup:
+            return True
+        return s.cup_has_room(cup, seeking) and not s.waiting_list(cup.id, s.live_list_open())
+
+    def wait_place(self, r):
+        """Where an entry stands on its list, from 1."""
+        s = self.store
+        lst = s.waiting_list(r.cup_id, r.status)
+        return next((i for i, x in enumerate(lst, 1) if x.id == r.id), 0)
+
+    def _seekers_fit(self, cup, k):
+        """Whether k more seekers, as pending entries, fit under the limit."""
+        s = self.store
+        if not cup.max_entrants:
+            return True
+        regs = s.regs_for_cup(cup.id)
+        seekers = sum(r.kind == "seeking" for r in regs) + k
+        taken = (sum(1 for e in s.entrants.values() if e.cup_id == cup.id and e.active)
+                 + sum(r.kind != "seeking" for r in regs) + (seekers + 1) // 2)
+        return taken <= cup.max_entrants
+
+    def _lone_seeker(self, cup, present=False):
+        """A pending seeker in this cup nobody is matched with yet."""
+        return next((r for r in self.store.regs_for_cup(cup.id)
+                     if r.kind == "seeking" and not r.matched_with
+                     and (r.present or not present)), None)
+
+    def _promote(self):
+        """Move the waiting lists up as far as places allow, and lapse the
+        entries made ahead that did not come by their cup's hold time. Never
+        lets an error out: a stuck list is the desk's to see, a failed action
+        on the night would stop everybody."""
+        s = self.store
+        moved = False
+        for cid in list(s.cup_order):
+            cup = s.cups.get(cid)
+            if not cup:
+                continue
+            try:
+                moved = self._lapse(cup) or moved
+                moved = self._move_up(cup) or moved
+            except Exception:
+                import traceback
+                traceback.print_exc()
+        return moved
+
+    def _lapse(self, cup, now=None, force=False):
+        """Entries made ahead that never came stop holding their place: at
+        the cup's hold time, or when the desk says so (`force`). Somebody in
+        the hall already — a lone seeker waiting for a partner — never."""
+        s = self.store
+        if not s.shows_console():
+            return False
+        if not force:
+            due = s.hold_ts(cup)
+            if due is None or (now or s.clock()) < due:
+                return False
+        gone = [r for r in s.regs_for_cup(cup.id) if not r.present]
+        for r in gone:
+            s.append("registration_update", {"id": r.id, "status": "lapsed"})
+        return bool(gone)
+
+    def _move_up(self, cup):
+        s = self.store
+        lst = s.live_list_open()
+        live = lst == "waitlist"
+        if live:
+            f = s.formats.get(cup.format_id or "")
+            if f and f.status != "setup" and not f.takes_new_entrants():
+                return False          # the draw has started without them
+        moved = False
+        for _ in range(64):
+            queue = [r for r in s.waiting_list(cup.id, lst) if not r.desk]
+            step = None
+            for i, r in enumerate(queue):
+                if r.kind == "seeking":
+                    # a lone seeker moves up only with a partner to play
+                    # with; until then the line goes past them, and they
+                    # keep their place at its head
+                    mate = self._lone_seeker(cup, present=live)
+                    if mate and self._seekers_fit(cup, 1):
+                        step = ([r], mate)
+                        break
+                    other = next((x for x in queue[i + 1:] if x.kind == "seeking"), None)
+                    if other and self._seekers_fit(cup, 2):
+                        step = ([r, other], None)
+                        break
+                    continue
+                if s.cup_has_room(cup):
+                    step = ([r], None)
+                    break
+            if not step:
+                break
+            self._step_up(cup, step[0], step[1], live)
+            moved = True
+        return moved
+
+    def _step_up(self, cup, regs, mate, live):
+        """Move these up: one entry, or two seekers who become a team (or
+        one seeker and `mate`, a lone seeker already holding a half place)."""
+        s = self.store
+        if not live:
+            for r in regs:
+                s.append("registration_update", {"id": r.id, "status": "pending",
+                                                 "promoted": True})
+            self._match_seekers(cup.id)
+            return
+        r = regs[0]
+        if r.rejoin:
+            e = s.entrants.get(r.entrant_id or "")
+            if e and not e.active:
+                s.append("entrant_update", {"id": e.id, "active": True})
+            s.append("registration_update", {"id": r.id, "status": "confirmed",
+                                             "promoted": True})
+            return
+        for x in regs:
+            s.append("registration_update", {"id": x.id, "status": "pending",
+                                             "present": True, "promoted": True})
+        if r.kind == "seeking":
+            # matched with exactly the partner who is here, never with an
+            # entry from home that has not come in yet
+            other = mate or regs[1]
+            s.append("registration_update", {"id": r.id, "matched_with": other.id})
+            s.append("registration_update", {"id": other.id, "matched_with": r.id})
+        r = s.registrations[r.id]
+        try:
+            out = self.op_admit({"registration_id": r.id,
+                                 "person_id": r.person_id,
+                                 "partner_person_id": r.partner_person_id})
+        except ValueError:
+            out = {}
+        if "entrant_id" in out:
+            return
+        # only the desk can say who they are now: back where they stood,
+        # and the line goes on without them
+        for x in [r] + ([s.registrations[r.matched_with]] if r.matched_with else []):
+            if x.status == "pending":
+                s.append("registration_update", {"id": x.id, "status": "waitlist",
+                                                 "desk": True})
+
+    def _identify_waiting(self, reg):
+        """Who somebody joining the live list is, settled while they stand
+        at the door holding the phone (rather than when a place frees, when
+        nobody is there to answer): a person in the club directory for each
+        name, which is what their phone's key and their calls hang on.
+        Raises Ask when only the desk can say, and the entry waits for it."""
+        s = self.store
+        cup = s.cups.get(reg.cup_id)
+        want = [(reg.name, {"tg": [reg.tg_id], "person": [reg.person_id],
+                            "holder": [reg.holder]}, None)]
+        if reg.kind == "pair":
+            want.append((reg.partner_name, {"tg": [reg.partner_tg_id],
+                                            "person": [reg.partner_person_id],
+                                            "partner_holder": [reg.partner_holder]}, None))
+        slots = self._identities(want, cup)
+        ids = []
+        for person, name in slots:
+            who = s.people.get(person) if person else s.person_by_name(name)
+            if who is None:
+                pid = s.new_id("N", s.people)
+                s.append("person_add", {"id": pid, "name": name, "strength": float(reg.strength)})
+                who = s.people[pid]
+            ids.append(who.id)
+        upd = {"id": reg.id, "person_id": ids[0]}
+        if len(ids) == 2:
+            upd["partner_person_id"] = ids[1]
+        s.append("registration_update", upd)
+        return ids[0]
+
+    def _to_live_list(self, reg, requeue=False):
+        """Somebody in the hall joins the live list with this entry: from
+        the pre list keeping their place, from anywhere else at the back.
+        Returns the person their phone acts as, or None when the desk has
+        to say who they are first."""
+        s = self.store
+        upd = {"id": reg.id, "status": "waitlist", "present": True}
+        if requeue:
+            upd["requeue"] = True
+        s.append("registration_update", upd)
+        if reg.person_id and (reg.kind != "pair" or reg.partner_person_id):
+            return reg.person_id
+        try:
+            return self._identify_waiting(reg)
+        except (Ask, ValueError):
+            s.append("registration_update", {"id": reg.id, "desk": True})
+            return None
+
+    def op_to_waitlist(self, p):
+        """The desk putting somebody standing in front of it on the live
+        list: an entry from home (from the pre list keeping its place,
+        lapsed at the back), or a walk-in, written as one."""
+        s = self.store
+        reg = s.registrations.get(p.get("registration_id") or "")
+        if not reg:
+            cup = self._resolve_cup(p.get("cup_id"))
+            if not cup:
+                raise ValueError("which cup?")
+            kind = p.get("kind") if cup.entry == "pair" else "single"
+            out = self._take_registration(cup, dict(p, kind=kind, distinct=True), full_to="waitlist")
+            reg = s.registrations[out["registration_id"]]
+            if reg.status != "waitlist":
+                # there was a place after all: written as a pending entry,
+                # which the desk then lets in as it would anyone
+                return {"registration_id": reg.id, "status": reg.status}
+        if reg.status in ("confirmed",):
+            raise ValueError("that one is already in")
+        if reg.status != "waitlist":
+            self._to_live_list(reg, requeue=reg.status not in ("prewait", "pending"))
+        elif not reg.person_id:
+            self._to_live_list(reg)
+        self._promote()                 # a place may be free for them right now
+        reg = s.registrations[reg.id]
+        return {"registration_id": reg.id, "status": reg.status,
+                "place": self.wait_place(reg), "desk": reg.desk}
+
+    def op_take_in(self, p):
+        """The desk's Reinnehmen: somebody on a waiting list, in now, over
+        the limit and ahead of the line if need be — the organiser's call.
+        A team that came back from going home gets the entry it had."""
+        s = self.store
+        reg = s.registrations.get(p.get("registration_id") or "")
+        if not reg or reg.status not in s.LISTS + ("lapsed",):
+            raise ValueError("that entry is not on a waiting list")
+        if reg.rejoin:
+            e = s.entrants.get(reg.entrant_id or "")
+            if e and not e.active:
+                s.append("entrant_update", {"id": e.id, "active": True})
+            s.append("registration_update", {"id": reg.id, "status": "confirmed"})
+            return {"entrant_id": reg.entrant_id, "cup": s.cups[reg.cup_id].name
+                    if reg.cup_id in s.cups else "", "where": "entered", "why": ""}
+        # straight from the list: if the desk is asked who somebody is and
+        # walks away from the question, nothing has moved
+        return self.op_admit({"registration_id": reg.id, "force": True,
+                              "person_id": reg.person_id,
+                              "partner_person_id": reg.partner_person_id,
+                              **{k: p[k] for k in ("same_as", "other", "name", "partner_name")
+                                 if k in p}})
+
+    # --------------------------------------------------------- Fordern
+    #
+    # docs/plan-door-challenge-friction.md 2: in open play, "we want to play
+    # them next". A challenge fixes the opponent, never the place in the line
+    # (formats.OpenPlay.propose). Off unless the cup says so; one active
+    # challenge per entry, either way round; not the opponent you just
+    # played; an unanswered one is a no after ten minutes.
+
+    def _challenge_draw(self, eid):
+        """The running open-play draw (pairs or singles) this entry plays in
+        and whose cup takes challenges, or None."""
+        s = self.store
+        e = s.entrants.get(eid or "")
+        cup = s.cups.get(e.cup_id) if e else None
+        f = s.formats.get(cup.format_id or "") if cup else None
+        if not (e and e.active and f and f.kind == "open_play" and f.status == "running"
+                and f.mode() != "scramble" and eid in f.entrant_ids
+                and s.cup_rule(cup.id, "challenges")):
+            return None
+        return f
+
+    def _last_opponent(self, eid, fid):
+        s = self.store
+        done = [m for m in s.matches.values() if m.format_id == fid and m.status == "done"
+                and eid in (m.entrant_a, m.entrant_b) and not m.meta.get("walkover")]
+        if not done:
+            return None
+        m = max(done, key=lambda m: m.done_ts or 0)
+        return m.entrant_b if m.entrant_a == eid else m.entrant_a
+
+    def _challenge_busy(self, eid, fid):
+        return any(eid in (c["from"], c["to"]) for c in self.store.active_challenges(fid))
+
+    def challenge_targets(self, eid):
+        """Who this entry may challenge right now, and why not, if nobody."""
+        s = self.store
+        f = self._challenge_draw(eid)
+        if not f or self._challenge_busy(eid, f.id):
+            return []
+        last = self._last_opponent(eid, f.id)
+        return [o for o in f.entrant_ids if o != eid and o != last
+                and s.entrants.get(o) and s.entrants[o].active
+                and not self._challenge_busy(o, f.id)]
+
+    def op_challenge(self, p):
+        """`person_id` challenges entry `to` with their entry in the same draw."""
+        s = self.store
+        to = p.get("to") or ""
+        mine = [e for e in play.entrants_of(s, p.get("person_id")) if e.active]
+        f = self._challenge_draw(to)
+        me = next((e for e in mine if f and e.id in f.entrant_ids), None)
+        if not f or not me:
+            raise ValueError("Fordern geht hier nicht.")
+        if me.id == to:
+            raise ValueError("Dich selbst kannst du nicht fordern.")
+        if self._challenge_busy(me.id, f.id):
+            raise ValueError("Ihr habt schon eine offene Forderung.")
+        if self._challenge_busy(to, f.id):
+            raise ValueError(f"{s.entrant_name(to)} hat schon eine offene Forderung.")
+        if self._last_opponent(me.id, f.id) == to:
+            raise ValueError("Gegen die habt ihr gerade erst gespielt.")
+        auto = bool(s.cup_rule(s.cup_of_format(f), "challenge_auto"))
+        cid = s.append("challenge_open", {"from": me.id, "to": to, "format_id": f.id,
+                                          "accepted": auto})
+        return {"id": cid, "state": "accepted" if auto else "open", "to": s.entrant_name(to)}
+
+    def op_challenge_answer(self, p):
+        """Yes or no from the challenged side, or calling it off: the
+        challenger while it is open, either side once accepted."""
+        s = self.store
+        c = s.challenges.get(int(p.get("id") or 0))
+        if not c:
+            raise ValueError("Diese Forderung gibt es nicht mehr.")
+        mine = {e.id for e in play.entrants_of(s, p.get("person_id"))}
+        st = s.challenge_state(c)
+        if p.get("withdraw"):
+            if st not in ("open", "accepted") or not (
+                    c["from"] in mine or (st == "accepted" and c["to"] in mine)):
+                raise ValueError("Das kannst du nicht zurückziehen.")
+            s.append("challenge_answer", {"id": c["id"], "state": "withdrawn"})
+            return {"state": "withdrawn"}
+        if c["to"] not in mine:
+            raise ValueError("Das ist nicht eure Forderung.")
+        if st != "open":
+            return {"state": st}
+        s.append("challenge_answer", {"id": c["id"], "yes": bool(p.get("yes"))})
+        return {"state": "accepted" if p.get("yes") else "declined",
+                "by": s.entrant_name(c["from"])}
+
+    def challenge_view(self, person_id):
+        """What a phone shows of challenges for this person: the one they
+        are in, and who they could challenge, per open-play draw."""
+        s = self.store
+        out = []
+        for e in play.entrants_of(s, person_id):
+            f = self._challenge_draw(e.id)
+            if not f:
+                continue
+            c = next((c for c in s.active_challenges(f.id) if e.id in (c["from"], c["to"])), None)
+            cup = s.cups.get(e.cup_id)
+            item = {"eid": e.id, "cup": cup.name if cup else "", "targets": [],
+                    "mine": None}
+            if c:
+                st = s.challenge_state(c)
+                other = c["to"] if c["from"] == e.id else c["from"]
+                item["mine"] = {"id": c["id"], "state": st, "other": s.entrant_name(other),
+                                "incoming": c["to"] == e.id,
+                                "expires": c["ts"] + s.CHALLENGE_TTL if st == "open" else None}
+            else:
+                item["targets"] = [{"eid": o, "name": s.entrant_name(o)}
+                                   for o in self.challenge_targets(e.id)]
+            out.append(item)
+        return out
+
+    def op_release_no_shows(self, p):
+        """The desk's "Nicht Erschienene freigeben": every entry in this cup
+        still expected and not in the hall lapses now, and the waiting list
+        moves up into the places they held."""
+        cup = self.store.cups.get(p.get("cup_id") or "")
+        if not cup:
+            raise ValueError("no such cup")
+        n = len([r for r in self.store.regs_for_cup(cup.id) if not r.present])
+        if not self.store.shows_console():
+            raise ValueError("only once the doors are open")
+        self._lapse(cup, force=True)
+        return {"lapsed": n}
+
     def op_update_cup(self, p):
         if "self_checkin" in p:
             p = dict(p, self_checkin=p["self_checkin"] in (True, 1, "on", "true"))
@@ -1092,7 +1557,7 @@ class App:
     def op_report(self, p):
         s = self.store
         m = s.matches[p["match_id"]]
-        games = [[int(a), int(b)] for a, b in p["games"]]
+        games = play.canon([[int(a), int(b)] for a, b in p["games"]])
         winner = p.get("winner") or decide_winner(games, m.scoring)
         if not winner:
             raise ValueError("that score does not decide the match")
@@ -1251,7 +1716,12 @@ class App:
         for k in ("score_auto_min", "void_after_min"):
             if p.get(k) is not None:
                 p[k] = max(0, min(60, int(p[k] or 0)))
+        if p.get("hold_min") is not None:          # after the start; 0 holds all evening
+            p["hold_min"] = max(0, min(180, int(p["hold_min"] or 0)))
         for k in ("self_checkin", "player_scores"):
+            if p.get(k) is not None:
+                p[k] = p[k] in (True, 1, "on", "true", "1")
+        for k in ("challenges", "challenge_auto"):
             if p.get(k) is not None:
                 p[k] = p[k] in (True, 1, "on", "true", "1")
         return p
@@ -1414,7 +1884,8 @@ class App:
         if cup.registration != "open" or self.store.shows_console():
             raise ValueError("that cup is not taking entries")
         self._whole_names(p, "Bitte Vor- und Nachnamen — öffentlich zeigen wir nur den Vornamen.")
-        out = self._take_registration(cup, p)
+        # a full cup puts them on the pre list rather than turning them away
+        out = self._take_registration(cup, p, full_to="prewait")
         tg = self.telegram
         if tg and tg.on and "registration_id" in out:
             # the entry's own private link into the bot: opening it is how a
@@ -1433,9 +1904,15 @@ class App:
             raise ValueError("pick which cup")
         if cup.entry != "pair":
             raise ValueError("only a doubles cup has partners to look for")
-        self._need_room(cup, seeking=True)
+        if not p.get("waitlist"):
+            self._need_room(cup, seeking=True)
         p = dict(p, kind="seeking")
-        return self._take_registration(cup, p)
+        out = self._take_registration(cup, p, full_to="waitlist" if p.get("waitlist") else None)
+        r = self.store.registrations[out["registration_id"]]
+        if not r.present:
+            # at the desk, so in the hall: never lapsed as a no-show
+            self.store.append("registration_update", {"id": r.id, "present": True})
+        return out
 
     def _whole_names(self, p, why):
         """Signing up from home asks for the whole name: it costs nothing
@@ -1446,7 +1923,11 @@ class App:
         if any(len(str(n or "").split()) < 2 for n in names):
             raise ValueError(why)
 
-    def _take_registration(self, cup, p, tg_id=None, person_id=None):
+    def _take_registration(self, cup, p, tg_id=None, person_id=None, full_to=None):
+        """Write an entry. `full_to` is the waiting list it goes on when the
+        cup has no place for it (`_cup_open`): "prewait" from home, before
+        the doors; "waitlist" from somebody in the hall. Without one, a full
+        cup is refused as it always was."""
         s = self.store
         text = lambda v, n: " ".join(str(v or "").split())[:n]
         name = text(p.get("name"), 60)
@@ -1482,8 +1963,11 @@ class App:
 
         # after the question above: a partner entering a team that is already
         # down should hear that, not that the cup has filled up since
-        if not s.cup_has_room(cup, kind == "seeking"):
-            raise ValueError(self.full_notice(cup))
+        status = "pending"
+        if not self._cup_open(cup, kind == "seeking"):
+            if full_to not in s.LISTS:
+                raise ValueError(self.full_notice(cup))
+            status = full_to
 
         clamp = lambda v: max(1.0, min(10.0, float(v)))
         try:
@@ -1508,12 +1992,15 @@ class App:
                 "partner_holder": secrets.token_urlsafe(12)} if kind == "pair" else {}),
             "ts": time.time(),
             "tg_id": tg_id, "person_id": person_id,
+            **({"status": status, "present": status == "waitlist"} if status != "pending" else {}),
         })
         self._match_seekers(cup.id)
         mate = s.registrations.get(s.registrations[rid].matched_with or "")
         r = s.registrations[rid]
         return {"registration_id": rid, "cup": cup.name,
                 "matched_with": mate.name if mate else "",
+                "status": r.status,
+                **({"place": self.wait_place(r)} if r.status in s.LISTS else {}),
                 "token": r.token,
                 **({"partner_token": r.partner_token} if r.partner_token else {})}
 
@@ -1591,16 +2078,18 @@ class App:
             # a partner has been found; who it is, they hear at the door
             "matched": bool(r.matched_with),
             "event": s.event.get("name", ""),
-            "can_change": before and r.status == "pending",
+            # on the pre list: where, and what it means on the night
+            **({"place": self.wait_place(r)} if r.status in s.LISTS else {}),
+            "can_change": before and r.status in ("pending", "prewait"),
             "can_restore": before and r.status == "cancelled"
-                           and bool(cup) and cup.registration == "open"
-                           and s.cup_has_room(cup, r.kind == "seeking"),
+                           and bool(cup) and cup.registration == "open",
+            "starts_at": s.event.get("starts_at") or "",
         }
 
     def op_reg_note(self, p):
         r = self._reg_by_token(p)
         self._reg_changeable()
-        if r.status != "pending":
+        if r.status not in ("pending", "prewait"):
             raise ValueError("Diese Anmeldung ist nicht mehr offen.")
         note = " ".join(str(p.get("note") or "").split())[:500]
         self.store.append("registration_update", {"id": r.id, "note": note})
@@ -1609,7 +2098,7 @@ class App:
     def op_reg_cancel(self, p):
         r = self._reg_by_token(p)
         self._reg_changeable()
-        if r.status != "pending":
+        if r.status not in ("pending", "prewait"):
             raise ValueError("Diese Anmeldung ist nicht mehr offen.")
         self.store.append("registration_update", {"id": r.id, "status": "cancelled"})
         self._match_seekers(r.cup_id)     # whoever was matched with them looks again
@@ -1624,8 +2113,10 @@ class App:
             raise ValueError("Diese Anmeldung ist nicht abgemeldet.")
         if not cup or cup.registration != "open":
             raise ValueError("Für diese Kategorie ist die Anmeldung geschlossen.")
-        if not s.cup_has_room(cup, r.kind == "seeking"):
-            raise ValueError(self.full_notice(cup))
+        if not self._cup_open(cup, r.kind == "seeking"):
+            # full meanwhile: the back of the pre list, like a new entry
+            s.append("registration_update", {"id": r.id, "status": "prewait", "requeue": True})
+            return {"status": "prewait", "place": self.wait_place(r)}
         s.append("registration_update", {"id": r.id, "status": "pending"})
         self._match_seekers(r.cup_id)
         return {}
@@ -1744,7 +2235,10 @@ class App:
 
         # somebody still on the list already holds their place; anyone else
         # is taking a new one
-        if not (reg and reg.status == "pending" and cup and reg.cup_id == cup.id):
+        # (`force`: the desk taking somebody in over the limit — Trotzdem
+        # rein, or Reinnehmen from a waiting list)
+        if not p.get("force") and not (reg and reg.status == "pending" and cup
+                                        and reg.cup_id == cup.id):
             self._need_room(cup)
 
         # who they are — before anything is written (docs/player-identity.md)
@@ -1894,11 +2388,14 @@ class App:
         out = []
         for r in (s.registrations[i] for i in s.registration_order if i in s.registrations):
             cup = s.cups.get(r.cup_id)
-            if r.status != "pending" or not (cup and s.cup_rule(cup.id, "self_checkin")) \
+            # on the pre list, or lapsed, they check in too: onto the live list
+            if r.status not in ("pending", "prewait", "lapsed") \
+                    or not (cup and s.cup_rule(cup.id, "self_checkin")) \
                     or not (hit(r.name) or (r.partner_name and hit(r.partner_name))):
                 continue
             out.append({"id": r.id, "name": r.name + (f" & {r.partner_name}" if r.partner_name else ""),
-                        "cup": cup.name if cup else ""})
+                        "cup": cup.name if cup else "",
+                        **({"listed": True} if r.status != "pending" else {})})
             if len(out) >= 8:
                 break
         return {"found": out}
@@ -1930,13 +2427,18 @@ class App:
                 pl = s.players[e.player_ids[0]]
                 out.update(player_id=pl.id, person_id=pl.person_id, entrant_id=e.id)
             return out
+        why = self._checkin_closed(cup)
+        if reg.status in s.LISTS + ("lapsed",):
+            return self._checkin_listed(reg, cup, why)
         if reg.status != "pending":
             raise ValueError("Diese Anmeldung ist nicht mehr offen — melde dich bitte am Eingang.")
-        why = self._checkin_closed(cup)
         if why:
             raise ValueError(why)
         mate = s.registrations.get(reg.matched_with or "")
         if reg.kind == "seeking" and not (mate and mate.status == "pending"):
+            if not reg.present:
+                # in the hall now: their place is no longer a no-show's
+                s.append("registration_update", {"id": reg.id, "present": True})
             return {"waiting": True, "name": reg.name, "cup": cup.name if cup else "",
                     **self._checkin_links(reg)}
         try:
@@ -1948,12 +2450,48 @@ class App:
         if "entrant_id" not in out:
             # the same name as somebody here, and only the desk can say
             # whether it is them (an "ask"), or it is them already
+            if not reg.present:
+                s.append("registration_update", {"id": reg.id, "present": True})
             raise ValueError(f"Bei {who} müssen wir kurz am Eingang schauen, wer wer ist "
                              "— melde dich bitte dort.")
-        e = s.entrants[out["entrant_id"]]
-        pl = s.players[e.player_ids[0]]
-        return {"name": e.name, "cup": out["cup"], "drawn": out["where"] == "entered",
-                "entrant_id": e.id, "player_id": pl.id, "person_id": pl.person_id,
+        return self._checked_in(reg, out["entrant_id"], out)
+
+    def _checked_in(self, reg, eid, out=None):
+        """What a phone hears once its entry is in the pool: the entry, and
+        the player whose key it takes."""
+        s = self.store
+        e = s.entrants[eid]
+        mine = [q for q in e.player_ids if q in s.players
+                and s.players[q].person_id and s.players[q].person_id == reg.person_id]
+        pl = s.players[mine[0] if mine else e.player_ids[0]]
+        where = (out or {}).get("where") or self._intake(s.cups.get(e.cup_id))[0]
+        return {"name": e.name, "cup": s.cups[e.cup_id].name if e.cup_id in s.cups else "",
+                "drawn": where == "entered", "entrant_id": e.id, "player_id": pl.id,
+                "person_id": pl.person_id, **self._checkin_links(reg)}
+
+    def _checkin_listed(self, reg, cup, why):
+        """Checking in an entry that is on a waiting list or lapsed: in the
+        hall now, so on the live list — from the pre list keeping its place,
+        lapsed at the back — and straight in if a place is free for it."""
+        s = self.store
+        if reg.status != "waitlist":
+            if why:
+                raise ValueError(why)
+            self._to_live_list(reg, requeue=reg.status == "lapsed")
+        elif not reg.desk and not (reg.person_id and (reg.kind != "pair" or reg.partner_person_id)):
+            self._to_live_list(reg)        # written onto the list just now
+        self._promote()
+        reg = s.registrations[reg.id]
+        if reg.status == "confirmed" and reg.entrant_id in s.entrants:
+            return self._checked_in(reg, reg.entrant_id)
+        return self._listed(reg, cup)
+
+    def _listed(self, reg, cup):
+        """What a phone hears while its entry waits on the live list."""
+        return {"waitlist": self.wait_place(reg), "name": reg.name,
+                "cup": cup.name if cup else "", "desk": reg.desk,
+                "closed": self._checkin_closed(cup),
+                "person_id": reg.person_id if not reg.desk else None,
                 **self._checkin_links(reg)}
 
     def _checkin_links(self, reg):
@@ -1983,7 +2521,9 @@ class App:
                              "„Partner:in gesucht“.")
         k = s.name_key
         for r in s.regs_for_cup(cup.id, status=None):
-            if r.status not in ("pending", "confirmed"):
+            # an entry on a list, or lapsed, is theirs too: checking in with
+            # it is what keeps (or loses) their place in the line
+            if r.status not in ("pending", "confirmed") + s.LISTS + ("lapsed",):
                 continue
             if kind == "pair" and r.kind == "pair" and \
                     sorted((k(r.name), k(r.partner_name))) == sorted((k(name), k(partner))):
@@ -1996,7 +2536,7 @@ class App:
                           "Bitte Vor- und Nachnamen — öffentlich zeigen wir nur den Vornamen.")
         out = self._take_registration(cup, dict(
             kind=kind, name=name, partner_name=partner,
-            team_name=p.get("team_name"), distinct=True))
+            team_name=p.get("team_name"), distinct=True), full_to="waitlist")
         return s.registrations[out["registration_id"]]
 
     def _link_tg(self, person_id, tg_id, tg_name=None):
@@ -2340,7 +2880,9 @@ class App:
         same_as = p.get("same_as")
         p = {k: v for k, v in p.items() if k != "same_as"}
         if "status" in p:
-            if p["status"] not in ("pending", "dropped", "duplicate", "cancelled"):
+            # back onto a waiting list is the desk's undo of taking somebody
+            # off it: the place in line they had (wait_seq) is kept
+            if p["status"] not in ("pending", "dropped", "duplicate", "cancelled") + s.LISTS:
                 raise ValueError("an entry is only ever waiting, taken off, a duplicate or cancelled")
             if reg and reg.status == "confirmed":
                 raise ValueError(f"{reg.name} is already checked in — undo the check-in instead")
@@ -2406,7 +2948,8 @@ class App:
         if not person:
             self._whole_names(p, "Bitte Vor- und Nachnamen.")
         return self._take_registration(cup, p, tg_id=p["tg_id"],
-                                       person_id=person.id if person else None)
+                                       person_id=person.id if person else None,
+                                       full_to="prewait")
 
     def _self_join(self, person, cup, kind, partner_name, tg_id=None):
         """Already checked in somewhere tonight, joining another cup that
@@ -2423,13 +2966,26 @@ class App:
             raise ValueError(why)
         if self._in_cup("N:" + person.id, cup):
             return {"already": True, "cup": cup.name}
+        listed = next((r for r in s.waiting_list(cup.id, "waitlist")
+                       if person.id in (r.person_id, r.partner_person_id)), None)
+        if listed:
+            return {"already": True, "cup": cup.name, "waitlist": self.wait_place(listed)}
         reg = self._take_registration(cup, {"name": person.name, "kind": kind,
                                             "partner_name": partner_name},
-                                      tg_id=tg_id, person_id=person.id)
+                                      tg_id=tg_id, person_id=person.id, full_to="waitlist")
         if reg.get("possible_duplicate"):
             raise ValueError("Dieses Team steht schon auf der Liste.")
         rid = reg["registration_id"]
         r = s.registrations[rid]
+        if r.status == "waitlist":
+            out = self._checkin_listed(r, cup, "")
+            if "entrant_id" in out:
+                return {"name": person.name, "cup": out["cup"], "drawn": out["drawn"],
+                        "entrant_id": out["entrant_id"]}
+            return {"waitlist": out["waitlist"], "name": person.name, "cup": cup.name,
+                    "desk": out["desk"]}
+        if r.kind == "seeking" and not r.present:
+            s.append("registration_update", {"id": r.id, "present": True})
         mate = s.registrations.get(r.matched_with or "")
         if r.kind == "seeking" and not (mate and mate.status == "pending"):
             return {"waiting": True, "name": r.name, "cup": cup.name}
@@ -2675,6 +3231,7 @@ OP_LEVEL = {
     "tg_register": 3, "tg_join": 3, "self_join": 3, "tg_attach": 3, "tg_link": 3, "tg_detach": 3, "tg_rsvp": 3,
     "score_claim": 3, "score_answer": 3, "score_withdraw": 3, "no_show": 3, "checkin": 3,
     "score_fix": 3, "claim_dismiss": 1,
+    "leave_list": 3, "release_no_shows": 2, "challenge": 3, "challenge_answer": 3, "to_waitlist": 2, "take_in": 2,
 }
 
 # The door key is not a rung on the ladder above: it runs who is in the
@@ -2689,11 +3246,13 @@ DOOR_OPS = frozenset({
     # the QR code that links somebody's Telegram at the door: witnessing
     # who is standing there is the door's job (docs/telegram.md)
     "tg_door_link",
+    # the waiting lists: the door frees the places of those who never came
+    "release_no_shows", "to_waitlist", "take_in",
 })
 
 # An entry that is none of these is off the list: a no-show, a duplicate the
 # door cleared, or one cancelled with its link. The bot counts it as gone.
-OFF_THE_LIST = ("dropped", "duplicate", "cancelled")
+OFF_THE_LIST = ("dropped", "duplicate", "cancelled", "lapsed")
 
 # Ops that talk to Telegram and so must not hold the store lock while they
 # wait, and the editor's preview, which never touches the store at all.
@@ -2817,8 +3376,11 @@ class Handler(BaseHTTPRequestHandler):
         # for the evening (tt/static/mobile.js)
         if path == "/checkin":
             v = re.sub(r"[^A-Za-z0-9_-]", "", q.get("v", [""])[0])[:20]
+            # a cup's own poster names the cup, so the phone opens straight
+            # on its form (docs/plan-door-challenge-friction.md 1a)
+            c = re.sub(r"[^A-Za-z0-9_-]", "", q.get("c", [""])[0])[:20]
             self.send_response(302)
-            self.send_header("Location", "/?v=" + v if v else "/")
+            self.send_header("Location", ("/?v=" + v + ("&c=" + c if c else "")) if v else "/")
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
@@ -3069,6 +3631,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.app.role_for(self._token(q)) not in ("admin", "door"):
                 return self._send(403, "the check-in poster needs the admin or door link",
                                   "text/plain")
+            cup = self.app.store.cups.get(q.get("cup", [""])[0] or "")
+            if cup:
+                return self._cup_poster(cup, base)
             base = base.rstrip("/") + "/checkin?v=" + self.app.checkin_code() if base else ""
         ts = self.app.store.starts_at_ts()
         when = time.strftime("%A %d %B · %H:%M", time.localtime(ts)) if ts else ""
@@ -3111,6 +3676,62 @@ class Handler(BaseHTTPRequestHandler):
 <p>{lead}</p>
 {detail}
 {qr}<div class="url">{"" if (checkin and qr) else base.replace('https://','')}</div></div>"""
+        self._send(200, html, "text/html; charset=utf-8")
+
+    def _cup_poster(self, cup, base):
+        """One cup's own door poster (docs/plan-door-challenge-friction.md
+        1a): portrait A4 in the paint language, the cup's name, a big QR code
+        that opens the phone straight on this cup's form, and three steps.
+        Only reached by somebody holding the admin or door key: the code on
+        it is tonight's venue code."""
+        from urllib.parse import quote
+        from html import escape
+        url = (base.rstrip("/") + "/checkin?v=" + self.app.checkin_code()
+               + "&c=" + quote(cup.id)) if base else ""
+        try:
+            import segno  # noqa
+            has_qr = True
+        except ImportError:
+            has_qr = False
+        qr = (f'<img class="qr" src="/api/qr.svg?u={quote(url, safe="")}" alt="QR code">'
+              if has_qr and url else
+              f'<div class="url">{escape(url.replace("https://", ""))}</div>')
+        pair = cup.entry == "pair"
+        steps = ["Scannen",
+                 ("Angemeldet? Namen tippen. Neu? Beide Namen eintragen." if pair else
+                  "Angemeldet? Namen tippen. Neu? Vor- und Nachnamen eintragen."),
+                 ("Fertig \u2014 die Wand ruft euch auf." if pair else
+                  "Fertig \u2014 die Wand ruft dich auf.")]
+        full = ("Voll? Ihr kommt automatisch auf die Warteliste." if pair else
+                "Voll? Du kommst automatisch auf die Warteliste.")
+        ev = escape(self.app.store.event.get("name") or "")
+        html = f"""<!doctype html><meta charset="utf-8">
+<title>{escape(cup.name)}</title>
+<link rel="stylesheet" href="/static/fonts.css">
+<style>
+ @page{{size:A4 portrait;margin:0}}
+ *{{box-sizing:border-box}}
+ html,body{{margin:0;background:#EDE6DB;color:#1B1B1B}}
+ body{{font-family:"Archivo",ui-sans-serif,system-ui,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+ .sheet{{width:210mm;min-height:297mm;margin:0 auto;padding:18mm 16mm;display:flex;flex-direction:column;gap:8mm}}
+ .ev{{font:700 14pt/1 "Archivo",sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#5B5750;margin:0}}
+ h1{{font:800 54pt/.92 "Syne",sans-serif;letter-spacing:-.04em;margin:0;border-top:3mm solid #1B1B1B;padding-top:6mm}}
+ h1 i{{font-style:normal;color:#E8262A}}
+ .qr{{width:120mm;height:120mm;align-self:center;background:#F5F0E8;padding:5mm}}
+ .url{{font:700 18pt/1.2 "Syne",sans-serif;color:#E8262A;word-break:break-all;align-self:center}}
+ ol{{margin:0;padding:0;list-style:none;display:grid;gap:5mm;counter-reset:s}}
+ li{{counter-increment:s;display:grid;grid-template-columns:16mm 1fr;align-items:baseline;font:600 19pt/1.2 "Archivo",sans-serif}}
+ li::before{{content:counter(s);font:800 30pt/1 "Syne",sans-serif;color:#E8262A}}
+ .full{{margin-top:auto;font:700 16pt/1.25 "Archivo",sans-serif;border-top:.6mm solid rgba(27,27,27,.25);padding-top:5mm}}
+ @media screen{{.sheet{{box-shadow:0 0 0 1px rgba(27,27,27,.13)}}}}
+</style>
+<div class="sheet">
+ <p class="ev">{ev}</p>
+ <h1>{escape(cup.name)}<i>.</i></h1>
+ {qr}
+ <ol>{"".join(f"<li>{escape(x)}</li>" for x in steps)}</ol>
+ <p class="full">{escape(full)}</p>
+</div>"""
         self._send(200, html, "text/html; charset=utf-8")
 
     def _static(self, rel):
@@ -3172,10 +3793,14 @@ def phone_view(app, pid, code=""):
         out["confirm"], out["reported"] = play.pending(app, pid)
         out["fixable"] = play.fix_view(app, pid)
         out["rules"] = play.rules_for(s, pid)
+        # on a live waiting list, or checked in alone waiting for a partner
+        out["waiting"] = app.waiting_for(pid)
+        out["challenges"] = app.challenge_view(pid)
         # already checked into something tonight: the other self-checkin
         # cups still open that this person has not joined yet — "also join"
         if venue:
-            mine = {e.cup_id for e in play.entrants_of(s, pid)}
+            # in it, or waiting for a place in it, is not something to join
+            mine = {e.cup_id for e in play.entrants_of(s, pid)} | {w["cup_id"] for w in out["waiting"]}
             out["joinable"] = [{"id": c.id, "name": c.name, "entry": c.entry,
                                 "full": not s.cup_has_room(c)}
                                for c in app.checkin_cups()
@@ -3223,14 +3848,15 @@ def phone(app, key, op, d, post, origin="", code=""):
     elif op == "checkin":
         r = app.act("system", "checkin", d, actor="phone")
         out["checkin"] = {k: r.get(k) for k in ("name", "cup", "drawn", "already", "waiting",
-                                                "token", "telegram")}
+                                                "token", "telegram", "waitlist", "desk", "closed")}
         if r.get("person_id"):
             pid = r["person_id"]
             app._phones[pid] = time.time()
             out["key"] = app.player_key(pid)
-            out["player_id"] = r["player_id"]
+            out["player_id"] = r.get("player_id")
             out["entrant_id"] = r.get("entrant_id")
-        toast = "in" if r.get("person_id") and not r.get("already") else ""
+        toast = ("waitlist" if r.get("waitlist") else
+                 "in" if r.get("person_id") and not r.get("already") else "")
     elif not pid:
         raise PermissionError("pick your name first")
     elif op in ("rest", "leave"):
@@ -3247,8 +3873,26 @@ def phone(app, key, op, d, post, origin="", code=""):
         if op == "rest":
             app.act("system", "set_resting", {"entrant_id": d["eid"], "resting": bool(d.get("on"))}, actor="phone")
         else:
-            app.act("system", "withdraw", {"entrant_id": d["eid"], "withdrawn": bool(d.get("on"))}, actor="phone")
-        toast = op + ("_on" if d.get("on") else "_off")
+            # coming back to a full cup: the back of the live list, not the
+            # place somebody waiting has taken since
+            r = app.act("system", "withdraw", {"entrant_id": d["eid"], "withdrawn": bool(d.get("on")),
+                                               "queue": True}, actor="phone")
+            if r.get("waitlist"):
+                out["waitlist"] = r["waitlist"]
+                toast = "waitlist"
+        toast = toast or op + ("_on" if d.get("on") else "_off")
+    elif op == "challenge":
+        r = app.act("system", "challenge", {"person_id": pid, "to": d.get("to") or ""}, actor="phone")
+        toast = "challenge_" + r["state"]
+    elif op == "challenge_answer":
+        r = app.act("system", "challenge_answer", {"person_id": pid, "id": d.get("id"),
+                                                   "yes": bool(d.get("yes")),
+                                                   "withdraw": bool(d.get("withdraw"))}, actor="phone")
+        toast = "challenge_" + r["state"]
+    elif op == "unwait":
+        # off a waiting list, from the phone it is on (nobody else's)
+        app.act("system", "leave_list", {"person_id": pid, "id": d.get("id") or ""}, actor="phone")
+        toast = "unwait"
     elif op == "join":
         # this phone already holds a key (it checked in once tonight), so
         # its person_id is not something it typed — straight into another
@@ -3256,11 +3900,13 @@ def phone(app, key, op, d, post, origin="", code=""):
         r = app.act("system", "self_join", {"person_id": pid, "cup_id": d.get("cup_id") or "",
                                             "kind": d.get("kind") or "single",
                                             "partner_name": d.get("partner_name") or ""}, actor="phone")
-        out["join"] = {k: r.get(k) for k in ("name", "cup", "drawn", "already", "waiting", "entrant_id")}
-        toast = "waiting" if r.get("waiting") else "in" if r.get("entrant_id") and not r.get("already") else ""
+        out["join"] = {k: r.get(k) for k in ("name", "cup", "drawn", "already", "waiting", "entrant_id",
+                                             "waitlist", "desk")}
+        toast = "waitlist" if r.get("waitlist") else "waiting" if r.get("waiting") else "in" if r.get("entrant_id") and not r.get("already") else ""
     elif op == "score":
         r = app.act("system", "score_claim", {"person_id": pid, "via": "phone",
-                                               "games": d.get("games") or []}, actor="phone")
+                                               "games": d.get("games") or [],
+                                               "sets": d.get("sets")}, actor="phone")
         if r["status"] == "not_playing":
             raise ValueError("no match of yours is on a table")
         if r["status"] == "off":
@@ -3276,7 +3922,8 @@ def phone(app, key, op, d, post, origin="", code=""):
     elif op == "fix":
         r = app.act("system", "score_fix", {"person_id": pid, "via": "phone",
                                              "match_id": d.get("match_id"),
-                                             "games": d.get("games") or []}, actor="phone")
+                                             "games": d.get("games") or [],
+                                             "sets": d.get("sets")}, actor="phone")
         if r["status"] == "invalid":
             raise ValueError(f"that does not finish the match — it takes {r['need']} games")
         out["fix"] = r

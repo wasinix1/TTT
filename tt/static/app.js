@@ -544,12 +544,25 @@ function sheetTile(t) {
       <span class="nm${winner === 'b' ? ' win' : ''}">${esc(nm(m.b))}</span>${cells('b')}</div>
     ${st.bad ? `<div class="warn2">A game goes to ${s.points_to} and has to be won by ${s.win_by || 2}.</div>` : ''}
     ${playersNote(t)}
+    ${setsRow(m)}
     <div class="acts">
       <button class="save${st.decided ? ' ready' : ''}" data-act="report" data-m="${m.id}" ${st.decided ? '' : 'disabled'}>${
         st.decided ? `Save ${esc(nice(winner === 'a' ? m.a : m.b))} win <span class="ar">→</span>` : 'Save result'}</button>
       ${rq ? `<label class="rq"><input type="checkbox" id="rq-${m.id}" ${(drafts['rq-' + m.id] !== false) ? 'checked' : ''} data-rq="${m.id}"> back in the queue</label>` : ''}
       ${typed ? `<button class="link" data-act="clear" data-m="${m.id}">Clear</button>` : ''}
     </div></div>`;
+}
+
+/* A cup that asks for sets only: every result the match can end in, A's
+   sets first, one tap to save. Points stay possible in the cells. */
+function setsRow(m) {
+  const s = m.scoring || {};
+  if (s.detail !== 'sets') return '';
+  const need = Math.floor((s.best_of || 3) / 2) + 1, res = [];
+  for (let l = 0; l < need; l++) res.push([need, l]);
+  for (let w = need - 1; w >= 0; w--) res.push([w, need]);
+  return `<div class="acts sets"><span class="micro">${esc(nm(m.a))}</span>${res.map(([w, l]) =>
+    `<button class="ghost tiny" data-act="report-sets" data-m="${m.id}" data-w="${w}" data-l="${l}">${w}:${l}</button>`).join('')}</div>`;
 }
 
 /* When a result is saved or a match put back, the table does what TTT
@@ -656,6 +669,7 @@ function tile(t) {
     </div>
     ${st && st.bad ? `<div class="warn2">A game goes to ${s.points_to} and has to be won by ${s.win_by || 2}.</div>` : ''}
     ${sc ? playersNote(t) : ''}
+    ${sc ? setsRow(m) : ''}
     ${sc ? `<div class="acts">
       <button class="save${st.decided ? ' ready' : ''}" data-act="report" data-m="${m.id}" ${st.decided ? '' : 'disabled'}>${
         st.decided ? `Save ${esc(nice(winner === 'a' ? m.a : m.b))} win <span class="ar">→</span>` : 'Save result'}</button>
@@ -677,7 +691,7 @@ function playersNote(t) {
   if (!m) return '';
   const out = [];
   if (r && r.state === 'open') {
-    out.push(`<div class="warn2 note-players"><b>${esc(nm(r.by))}</b> reported ${esc(r.games.map(g => g.join(':')).join(' '))}${
+    out.push(`<div class="warn2 note-players"><b>${esc(nm(r.by))}</b> reported ${esc(gamesText(r.games))}${
       r.counts_at ? ` — counts at ${hhmm(r.counts_at)}` : ' — waiting for the other side'}${canScore()
       ? ` <button class="link" data-act="accept-report" data-m="${m.id}" data-games='${esc(JSON.stringify(r.games))}'>Accept</button>` : ''}</div>`);
   } else if (r && r.state === 'disputed') {
@@ -703,7 +717,7 @@ function playersNote(t) {
 function correctionsNote() {
   const cs = S.corrections || [];
   if (!cs.length) return '';
-  const g = gs => gs.map(x => x.join(':')).join(' ');
+  const g = gamesText;
   return cs.map(c => `<div class="warn2"><b>${esc(nm(c.by))}</b> asks to correct ${esc(nm(c.a))} – ${esc(nm(c.b))}:
       ${esc(g(c.was))} → <b>${esc(g(c.games))}</b>${c.state === 'disputed' ? ' — the other side disagrees' : ' — waiting for the other side'}
       ${canScore() ? `<button class="link" data-act="accept-report" data-m="${esc(c.match_id)}" data-games='${esc(JSON.stringify(c.games))}'>Accept</button>
@@ -1272,7 +1286,8 @@ function renderRecent() {
         <span class="meta">${esc([showCup ? cupName(m.cup_id) : '', m.label || 'bye'].filter(Boolean).join(' · '))}</span></span><span class="s"></span></div>`;
       const aW = m.winner === 'a';
       const [sa, sb] = (m.games || []).reduce(([x, y], [p, q]) => [x + (p > q), y + (q > p)], [0, 0]);
-      const sc = meta.walkover ? 'walkover' : (m.games || []).map(g => aW ? `${g[0]}:${g[1]}` : `${g[1]}:${g[0]}`).join(' ');
+      const sc = meta.walkover ? 'walkover' : setsOnly(m.games) ? (aW ? `${sa}:${sb}` : `${sb}:${sa}`)
+        : (m.games || []).map(g => aW ? `${g[0]}:${g[1]}` : `${g[1]}:${g[0]}`).join(' ');
       const where = [showCup ? cupName(m.cup_id) : '', lb, sc].filter(Boolean).join(' · ');
       return `<div class="row hoverable result"><span class="rt"><span class="w">${esc(nice(aW ? m.a : m.b))}</span>
         <span class="l">beat ${esc(nice(aW ? m.b : m.a))}</span><span class="meta">${esc(where)}</span></span>
@@ -1431,7 +1446,12 @@ function summaryOf(kind, cfg) {
    genuinely wizard-shaped — clear the old event and write the next
    one in a single reviewed commit. */
 
+// a sets-only result: one [1,0] or [0,1] per set (tt/models.py is_sets)
+const setsOnly = g => !!(g && g.length) && g.every(([a, b]) => a + b === 1 && a * b === 0);
+const gamesText = g => setsOnly(g) ? `${g.filter(([a, b]) => a > b).length}:${g.filter(([a, b]) => b > a).length}`
+  : (g || []).map(x => x.join(':')).join(' ');
 let wiz = null;              // null = closed
+const AUTO_DEFAULT = 2;      // minutes an unanswered result waits, unless the cup says
 const WIZ_STEPS = ['Event', 'Cups', 'Tables', 'Review'];
 function openWizard() {
   // carry forward: last event's cups, their formats and the table layout
@@ -1446,8 +1466,13 @@ function openWizard() {
       max_entrants: c.max_entrants || '',
       kind: f ? f.kind : 'swiss',
       // what its players do for themselves comes along with the cup
-      self_checkin: c.self_checkin, player_scores: c.player_scores, score_auto_min: c.score_auto_min,
-      void_after_min: c.void_after_min,
+      self_checkin: c.self_checkin, player_scores: c.player_scores,
+      // silence counts as yes (docs/plan-door-challenge-friction.md 3.1):
+      // a cup whose players enter results and that never said how long an
+      // unanswered one waits starts at two minutes. A cup that said keeps it
+      score_auto_min: c.score_auto_min == null && c.player_scores ? AUTO_DEFAULT : c.score_auto_min,
+      void_after_min: c.void_after_min, hold_min: c.hold_min,
+      challenges: c.challenges, challenge_auto: c.challenge_auto,
     };
   });
   if (!cups.length) {
@@ -1679,6 +1704,9 @@ function wizCups() {
           <div class="field" style="max-width:105px"><label for="${pfx}f-pts">Points to</label>
             <select id="${pfx}f-pts" data-f="${pfx}f_pts">${[11, 21].map(n =>
               `<option value="${n}" ${+(form[pfx + 'f_pts'] ?? 11) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+          <div class="field" style="max-width:150px"><label for="${pfx}f-det" title="Sets only: players tap 2:1 and nothing else; ties go on set difference, never points">Results</label>
+            <select id="${pfx}f-det" data-f="${pfx}f_det">${[['points', 'Game by game'], ['sets', 'Sets only (2:1)']].map(([k, l]) =>
+              `<option value="${k}" ${(form[pfx + 'f_det'] ?? 'points') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         </div>
         ${(fieldsFor(pfx)[c.kind] || (() => ''))()}
       </div>` : ''}
@@ -1949,6 +1977,9 @@ function drawSettings(f, pfx) {
       <div class="field" style="max-width:105px"><label for="${pfx}f-pts">Points to</label>
         <select id="${pfx}f-pts" data-f="${pfx}f_pts">${[11, 21].map(n =>
           `<option value="${n}" ${+(form[pfx + 'f_pts'] ?? 11) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+          <div class="field" style="max-width:150px"><label for="${pfx}f-det" title="Sets only: players tap 2:1 and nothing else; ties go on set difference, never points">Results</label>
+            <select id="${pfx}f-det" data-f="${pfx}f_det">${[['points', 'Game by game'], ['sets', 'Sets only (2:1)']].map(([k, l]) =>
+              `<option value="${k}" ${(form[pfx + 'f_det'] ?? 'points') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     </div>
     ${(fieldsFor(pfx)[f.kind] || (() => ''))()}
     ${f.cup_id ? '' : `<p class="sub">Not in a cup, so nobody is sent here automatically.</p>`}
@@ -1992,6 +2023,9 @@ function newDrawBlock(c) {
       <div class="field" style="max-width:105px"><label for="${pfx}f-pts">Points to</label>
         <select id="${pfx}f-pts" data-f="${pfx}f_pts">${[11, 21].map(n =>
           `<option value="${n}" ${+(form[pfx + 'f_pts'] ?? 11) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+          <div class="field" style="max-width:150px"><label for="${pfx}f-det" title="Sets only: players tap 2:1 and nothing else; ties go on set difference, never points">Results</label>
+            <select id="${pfx}f-det" data-f="${pfx}f_det">${[['points', 'Game by game'], ['sets', 'Sets only (2:1)']].map(([k, l]) =>
+              `<option value="${k}" ${(form[pfx + 'f_det'] ?? 'points') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     </div>
     ${(fieldsFor(pfx)[kind] || (() => ''))()}
     <div class="inline">
@@ -2034,12 +2068,26 @@ function selfRunSection() {
       <span class="sub" style="grid-column:1/4">Nothing entered and running long: dropped</span>
       <select data-cuprule="void_after_min" data-cup="${esc(id)}" ${sc ? '' : 'disabled'}>${[0, 5, 10].map(n =>
         `<option value="${n}" ${n === drop ? 'selected' : ''}>${n ? 'after ' + n + ' min' : 'waits'}</option>`).join('')}</select>` : '';
+    // a cup with a limit: how long an entry from home holds its place
+    // after the start, before the waiting list gets it (plan 1b)
+    const hold = c && c.max_entrants ? (c.hold_min == null ? 15 : +c.hold_min) : null;
+    // open play: Fordern (plan 2) — off unless switched on, and whether a
+    // challenge needs an answer or is simply accepted
+    const ch = f && f.kind === 'open_play' && (f.config || {}).mode !== 'scramble' ? `
+      <span class="sub" style="grid-column:1/4">Players may challenge each other (Fordern)
+        <label class="pick" style="display:inline-flex;margin-left:12px"><input type="checkbox" data-cuprule="challenges" data-cup="${esc(id)}" ${c.challenges ? 'checked' : ''}></label>
+        ${c.challenges ? `<label style="margin-left:12px"><input type="checkbox" data-cuprule="challenge_auto" data-cup="${esc(id)}" ${c.challenge_auto ? 'checked' : ''}> always accepted</label>` : ''}</span>
+      <span></span>` : '';
+    const held = hold == null ? '' : `
+      <span class="sub" style="grid-column:1/4">Entries not checked in by the start lose their place</span>
+      <select data-cuprule="hold_min" data-cup="${esc(id)}">${[0, 5, 10, 15, 30, 45, 60].map(n =>
+        `<option value="${n}" ${n === hold ? 'selected' : ''}>${n ? n + ' min after' : 'never'}</option>`).join('')}</select>`;
     return `<div class="drow" style="--cols:1fr 96px 96px 140px">
       <span><b>${esc(c ? c.name : 'Tonight')}</b></span>
       ${c ? box('self_checkin', rule(c, 'self_checkin')) : '<span class="sub">—</span>'}
       ${box('player_scores', sc)}
       <select data-cuprule="score_auto_min" data-cup="${esc(id)}" ${sc ? '' : 'disabled'}>${[0, 2, 3, 5, 10].map(n =>
-        `<option value="${n}" ${n === auto ? 'selected' : ''}>${n ? 'after ' + n + ' min' : 'waits'}</option>`).join('')}</select>${none}</div>`;
+        `<option value="${n}" ${n === auto ? 'selected' : ''}>${n ? 'after ' + n + ' min' : 'waits'}</option>`).join('')}</select>${none}${ch}${held}</div>`;
   };
   return sblock('Players on their own',
     'Per cup: whether people check themselves in from their phone, enter their own results, and how long a result nobody answers waits.',
@@ -2204,7 +2252,8 @@ function formatConfig(pfx, kind) {
   const n = key => { const x = parseFloat(form[pfx + key]); return isNaN(x) ? null : x; };
   const v = (key, dflt) => form[pfx + key] ?? dflt;
   const cfg = {
-    scoring: { best_of: +v('f_bo', 3), points_to: +v('f_pts', 11) },
+    scoring: { best_of: +v('f_bo', 3), points_to: +v('f_pts', 11),
+               ...(v('f_det', 'points') === 'sets' ? { detail: 'sets' } : {}) },
   };
   if (kind === 'open_play') Object.assign(cfg, {
     mode: v('c_mode', 'pairs'),
@@ -2238,6 +2287,7 @@ function seedFormat(pfx, kind, cfg) {
   const sc = cfg.scoring || {};
   set('f_bo', sc.best_of ?? 3);
   set('f_pts', sc.points_to ?? 11);
+  form[pfx + 'f_det'] = sc.detail === 'sets' ? 'sets' : 'points';
   if (kind === 'open_play') {
     set('c_mode', cfg.mode); set('c_gap', cfg.base_gap);
     set('c_widen', cfg.widen_every);
@@ -2742,6 +2792,8 @@ function tabLinks() {
       ${SIM ? `<span class="key">${base}/${t}</span>` : `
       <a href="/print?mode=checkin&token=${encodeURIComponent(S.keys.admin || '')}&base=${encodeURIComponent(base + '/')}" target="_blank"
         ><button>Poster for the hall</button></a>
+      ${S.cups.filter(c => cupRule(c, 'self_checkin')).map(c => `<a href="/print?mode=checkin&cup=${encodeURIComponent(c.id)}&token=${encodeURIComponent(S.keys.admin || '')}&base=${encodeURIComponent(base + '/')}" target="_blank"
+        ><button>Poster: ${esc(c.name)}</button></a>`).join('')}
       <span class="key">${base}/checkin?v=${esc(S.checkin_code || '')}</span>`}
     </div>` : `<p class="sub">Off for every cup. Switch it on per cup under Event → Players on their own.</p>`}
     ${why('Once the doors open, scanning the poster opens the phone page with tonight’s code. ' +
@@ -3409,8 +3461,13 @@ document.addEventListener('change', e => {
   }
   if (e.target.dataset.cuprule) {
     const k = e.target.dataset.cuprule, cup = e.target.dataset.cup;
-    const v = k === 'score_auto_min' || k === 'void_after_min' ? +e.target.value : e.target.checked;
-    api(cup ? 'update_cup' : 'event_meta', cup ? { id: cup, [k]: v } : { [k]: v });
+    const v = ['score_auto_min', 'void_after_min', 'hold_min'].includes(k) ? +e.target.value : e.target.checked;
+    const c = cup && S.cups.find(x => x.id === cup);
+    // switching own results on for a cup that never said how long to wait:
+    // silence counts as yes after two minutes, as in the wizard
+    const also = k === 'player_scores' && v && c && c.score_auto_min == null
+      ? { score_auto_min: AUTO_DEFAULT } : {};
+    api(cup ? 'update_cup' : 'event_meta', cup ? { id: cup, [k]: v, ...also } : { [k]: v });
     return;
   }
   // selects commit the moment they change — there is nothing to finish typing
@@ -3456,7 +3513,14 @@ document.addEventListener('click', async e => {
   if (cup) { setCup(cup.dataset.cup); return; }
   const b = e.target.closest('button[data-act]');
   if (!b) return;
-  const a = b.dataset.act;
+  let a = b.dataset.act;
+  if (a === 'report-sets') {
+    // a cup that asks for sets: the result alone, as the phones send it —
+    // one [1,0] or [0,1] per set (tt/models.py is_sets)
+    const w = +b.dataset.w, l = +b.dataset.l;
+    drafts[b.dataset.m] = [...Array(w).fill(['1', '0']), ...Array(l).fill(['0', '1'])];
+    a = 'report';
+  }
   const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
 
   if (a === 'admit') {
@@ -3631,7 +3695,8 @@ document.addEventListener('click', async e => {
         name: c.name, blurb: c.blurb, entry: c.entry, registration: c.registration,
         max_entrants: c.max_entrants,
         self_checkin: c.self_checkin, player_scores: c.player_scores, score_auto_min: c.score_auto_min,
-        void_after_min: c.void_after_min,
+        void_after_min: c.void_after_min, hold_min: c.hold_min,
+        challenges: c.challenges, challenge_auto: c.challenge_auto,
         kind: c.kind || '',
         config: c.kind ? formatConfig('w' + i + '_', c.kind) : {},
       })),

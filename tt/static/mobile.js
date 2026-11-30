@@ -73,6 +73,13 @@ const STR = {
     inWord: 'In', inM: 'You’re in', inF: 'Your draw is still to come',
     inCup: 'In',
     almostWord: 'Almost', almostM: 'You’re on the list', almostF: c => `${c} · we confirm you at the door`,
+    // the waiting lists (docs/plan-door-challenge-friction.md 1b)
+    wlM: 'Waiting list', wlF: 'We’ll call you as soon as a place comes free.',
+    wlDesk: 'Please see the desk — they need to check who is who.',
+    wlClosed: 'The draw has started without you — play open play meanwhile?', wlClosedWord: 'Drawn',
+    partnerWord: 'Partner', partnerM: 'Looking for a partner', partnerF: 'You’ll play with the next one who checks in alone.',
+    unwait: 'Leave the waiting list', unwaitQ: 'Leave the waiting list? Your place in it goes.',
+    listTag: n => 'Waiting list · ' + n, prewaitNote: 'Full — come anyway: whoever is here moves up.',
     notinWord: 'Not in', notinM: 'You’re not entered tonight', notinF: 'Tell the door if you’d like to play',
     tonight: 'Tonight', thanksWord: 'Thanks', thanksM: 'Thanks for playing',
     daysTo: n => plural(n, 'day to go', 'days to go'), hoursTo: n => plural(n, 'hour to go', 'hours to go'), minsTo: n => plural(n, 'minute to go', 'minutes to go'),
@@ -125,6 +132,14 @@ const STR = {
     pauseFweb: 'Tap “I’m back” when you are', noShow: 'Opponent not here?', noShowQ: o => `${o} never came to the table? They go on a break and the table goes to the next match — you’re back in the line.`,
     reportedAuto: (s, t) => `Reported ${s} — counts at ${t} unless they object`, reportedWait: s => `Reported ${s} — waiting for the other side`,
     padNoteAuto: (o, m) => `${o} confirms, or it counts after ${m} min.`,
+    setsNote: 'Tap the result, your sets first.', addPoints: 'Enter points instead',
+    // Fordern (plan 2)
+    chH: 'Challenge', chNote: 'Pick who you want to play next. You keep your place in the line.',
+    chGo: 'Challenge', chInBy: w => `${w} challenge you`, chInQ: 'To play you next, once it is your turn. No answer is a no.',
+    chYes: 'Accept', chNo: 'No', chOff: 'Call off',
+    chOut: (o, t) => `Challenge to ${o} — waiting for an answer` + (t ? ` until ${t}` : ''),
+    chOn: o => `Challenge accepted — you play ${o} once it is your turn`,
+    chPlaying: o => `Your challenge against ${o} is on`,
     ciH: 'Not on the list?', ciP: 'Check yourself in and you’re in the line.', ciName: 'First and last name', ciPartner: 'Partner, first and last name', ciGo: 'Check me in',
     ciReg: 'Signed up already? Search your name.', ciRegRow: c => 'signed up · ' + c, ciTap: 'check in',
     ciPairK: 'With a partner', ciSeekK: 'Looking for one',
@@ -161,6 +176,7 @@ const STR = {
     g6: ['Wrong result? Fix it within 30 minutes', 'The other side confirms the correction.'],
     gDrop: ['Nobody entered a result?', 'A match that runs far too long is dropped: it doesn’t count, and you’re both back in the line.'],
     gBal: ['Matches even out', 'As the evening goes on, you mostly play people at your level tonight.'],
+    gCh: ['Challenge somebody', 'Under Challenge, pick who you want to play next. Once they accept, you meet as soon as one of you is next in line — nobody skips the queue.'],
     // correcting your last result
     fixLink: o => `Wrong result against ${o}?`, fixH: 'Correct the result', fixNote: o => `${o} confirms the correction — then it’s changed.`,
     fixSent: s => `Correction sent: ${s} — waiting for the other side`,
@@ -170,7 +186,11 @@ const STR = {
          fix_disputed: 'That doesn’t match theirs — tell the organisers', rest_on: 'On a break — you won’t be called', rest_off: 'Welcome back — you’re in the line', leave_on: 'Signed out — safe home', leave_off: 'Glad you’re still here',
          sent: 'Sent — the other side confirms', agreed: 'Entered ✓', disputed: 'That doesn’t match — enter it again, both of you',
          stale: 'Already entered', gone: 'Already settled', withdrawn: 'Taken back', no_show: 'Table freed', in: 'You’re in ✓',
-         waiting: 'Looking for a partner — we’ll let you know' },
+         waiting: 'Looking for a partner — we’ll let you know',
+         waitlist: 'Full — you’re on the waiting list', unwait: 'Off the waiting list',
+         challenge_open: 'Challenge sent — they have 10 minutes', challenge_accepted: 'Accepted ⚔️',
+         challenge_declined: 'Declined', challenge_withdrawn: 'Called off', challenge_expired: 'That one has expired',
+         challenge_played: 'Already played', challenge_gone: 'That one is over', challenge_on: 'Already on' },
   },
   de: {
     tables: r => r ? 'Tisch ' + r : 'Kein Tisch', table1: n => 'Tisch ' + n, allTables: 'Alle Tische',
@@ -191,6 +211,12 @@ const STR = {
     inWord: 'Dabei', inM: 'Du bist dabei', inF: 'Deine Auslosung kommt noch',
     inCup: 'Im',
     almostWord: 'Fast', almostM: 'Du stehst auf der Liste', almostF: c => `${c} · am Eingang bestätigen wir dich`,
+    wlM: 'Warteliste', wlF: 'Wir rufen euch, sobald ein Platz frei wird.',
+    wlDesk: 'Bitte kurz am Eingang melden — dort klären wir, wer wer ist.',
+    wlClosed: 'Die Auslosung läuft schon — solange Open play mitspielen?', wlClosedWord: 'Ausgelost',
+    partnerWord: 'Partner', partnerM: 'Partner:in gesucht', partnerF: 'Du spielst mit der nächsten Person, die allein eincheckt.',
+    unwait: 'Von der Warteliste gehen', unwaitQ: 'Von der Warteliste gehen? Dein Platz darauf ist dann weg.',
+    listTag: n => 'Warteliste · ' + n, prewaitNote: 'Voll — kommt trotzdem vorbei: wer da ist, rückt nach.',
     notinWord: 'Heute nicht', notinM: 'Heute bist du nicht eingetragen', notinF: 'Sag am Eingang Bescheid, wenn du mitspielen willst',
     tonight: 'Heute', thanksWord: 'Danke', thanksM: 'Danke fürs Mitspielen!',
     daysTo: n => plural(n, 'Tag bis zum Abend', 'Tage bis zum Abend'), hoursTo: n => plural(n, 'Stunde bis zum Abend', 'Stunden bis zum Abend'), minsTo: n => plural(n, 'Minute bis los geht’s', 'Minuten bis los geht’s'),
@@ -237,6 +263,13 @@ const STR = {
     pauseFweb: 'Tipp „Ich bin wieder da“, wenn du zurück bist', noShow: 'Gegenseite nicht da?', noShowQ: o => `${o} ist nicht an den Tisch gekommen? Dann gehen sie in Pause und der Tisch an das nächste Spiel — du bist wieder in der Reihe.`,
     reportedAuto: (s, t) => `Gemeldet: ${s} — zählt um ${t}, wenn niemand widerspricht`, reportedWait: s => `Gemeldet: ${s} — wartet auf die andere Seite`,
     padNoteAuto: (o, m) => `${o} bestätigt, sonst zählt es nach ${m} Min.`,
+    setsNote: 'Tipp das Ergebnis, deine Sätze zuerst.', addPoints: 'Punkte nachtragen',
+    chH: 'Fordern', chNote: 'Such dir aus, gegen wen ihr als Nächstes spielen wollt. Euer Platz in der Reihe bleibt.',
+    chGo: 'Fordern', chInBy: w => `${w} fordern euch`, chInQ: 'Als nächstes Spiel, sobald ihr dran seid. Keine Antwort heißt nein.',
+    chYes: 'Annehmen', chNo: 'Nein', chOff: 'Absagen',
+    chOut: (o, t) => `Forderung an ${o} — wartet auf Antwort` + (t ? ` bis ${t}` : ''),
+    chOn: o => `Forderung angenommen — ihr spielt gegen ${o}, sobald ihr dran seid`,
+    chPlaying: o => `Eure Forderung gegen ${o} läuft`,
     ciH: 'Nicht auf der Liste?', ciP: 'Trag dich selbst ein und du bist in der Reihe.', ciName: 'Vor- und Nachname', ciPartner: 'Partner:in, Vor- und Nachname', ciGo: 'Ich bin da',
     ciReg: 'Schon angemeldet? Such deinen Namen.', ciRegRow: c => 'angemeldet · ' + c, ciTap: 'einchecken',
     ciPairK: 'Mit Partner:in', ciSeekK: 'Partner:in gesucht',
@@ -268,6 +301,7 @@ const STR = {
     g6: ['Falsch eingetragen? 30 Minuten zum Korrigieren', 'Die andere Seite bestätigt die Korrektur.'],
     gDrop: ['Niemand trägt etwas ein?', 'Läuft ein Spiel viel zu lange, wird es gestrichen: Es zählt nicht, und ihr seid beide wieder in der Reihe.'],
     gBal: ['Ausgeglichene Spiele', 'Im Lauf des Abends spielst du meist gegen Leute auf deinem Niveau.'],
+    gCh: ['Fordern', 'Unter „Fordern“ suchst du aus, gegen wen ihr als Nächstes spielen wollt. Nehmen sie an, spielt ihr, sobald einer von euch dran ist — niemand überholt die Reihe.'],
     fixLink: o => `Falsches Ergebnis gegen ${o}?`, fixH: 'Ergebnis korrigieren', fixNote: o => `${o} bestätigt die Korrektur — dann wird es geändert.`,
     fixSent: s => `Korrektur gesendet: ${s} — wartet auf die andere Seite`,
     fixBy: b => `${b} meldet einen Fehler im letzten Ergebnis`, fixWas: g => `Eingetragen: ${g}`, fixQ: (w, a, b) => `Richtig wäre ${a}:${b} — ${w ? 'du gewinnst' : 'du verlierst'}. Stimmt das?`,
@@ -276,7 +310,11 @@ const STR = {
          fix_disputed: 'Passt nicht zur anderen Seite — sag der Orga Bescheid', rest_on: 'Pause — wir rufen dich nicht auf', rest_off: 'Willkommen zurück', leave_on: 'Gute Heimfahrt!', leave_off: 'Schön, dass du noch da bist',
          sent: 'Gesendet — die andere Seite bestätigt', agreed: 'Eingetragen ✓', disputed: 'Passt nicht zusammen — tragt es beide nochmal ein',
          stale: 'Schon eingetragen', gone: 'Schon erledigt', withdrawn: 'Zurückgezogen', no_show: 'Tisch frei', in: 'Du bist dabei ✓',
-         waiting: 'Partner:in gesucht — wir sagen Bescheid' },
+         waiting: 'Partner:in gesucht — wir sagen Bescheid' ,
+         waitlist: 'Voll — ihr steht auf der Warteliste', unwait: 'Von der Warteliste genommen',
+         challenge_open: 'Gefordert — sie haben 10 Minuten', challenge_accepted: 'Angenommen ⚔️',
+         challenge_declined: 'Abgelehnt', challenge_withdrawn: 'Abgesagt', challenge_expired: 'Die ist schon verfallen',
+         challenge_played: 'Schon gespielt', challenge_gone: 'Die ist erledigt', challenge_on: 'Läuft schon' },
   },
 };
 let LANG = SHELL === 'tg' ? 'de' : 'en';
@@ -285,7 +323,7 @@ let L = STR[LANG];
 /* The console's labels as a player says them — tt/bot.py label_de, ported. */
 const LABEL_FIXED = {
   de: { 'Final': 'Finale', 'Semi-final': 'Halbfinale', 'Quarter-final': 'Viertelfinale',
-        'Third place': 'Spiel um Platz 3', 'Scramble doubles': 'Zufallsdoppel' },
+        'Third place': 'Spiel um Platz 3', 'Scramble doubles': 'Zufallsdoppel', 'Challenge': 'Forderung' },
   en: {},
 };
 const LABEL_EMPTY = ['Open play', 'Swiss', 'Manual', 'Manual entry'];
@@ -317,7 +355,11 @@ function short(name) {             // "Maximilian Hofbauer" -> "Maximilian H."
 }
 const hhmm = ts => { if (!ts) return ''; const d = new Date(ts * 1000); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); };
 const setsOf = games => { let a = 0, b = 0; (games || []).forEach(([x, y]) => { if (x > y) a++; else if (y > x) b++; }); return [a, b]; };
-const scoreLine = games => (games || []).map(([a, b]) => `${a}:${b}`).join(' · ');
+// a sets-only result is one [1,0] or [0,1] per set (tt/models.py is_sets)
+const isSets = games => !!(games && games.length) && games.every(([a, b]) => a + b === 1 && a * b === 0);
+const scoreLine = games => isSets(games)
+  ? (w => `${w}:${games.length - w}`)(games.filter(([a, b]) => a > b).length)
+  : (games || []).map(([a, b]) => `${a}:${b}`).join(' · ');
 
 /* ------------------------------------------------------------ state */
 
@@ -366,11 +408,16 @@ const store = {
    object with the same four calls as window.TTT_IO. */
 
 let venue = '';
+// a cup's own poster (/checkin?v=…&c=<cup>): open straight on that cup's
+// form, once, for this scan — the next visit is an ordinary one
+let posterCup = '';
 if (!SIM) try {
   const u = new URL(location.href), v = u.searchParams.get('v');
   if (v) {
     localStorage.setItem(VENUE_KEY, JSON.stringify(v));
+    posterCup = (u.searchParams.get('c') || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 20);
     u.searchParams.delete('v');
+    u.searchParams.delete('c');
     history.replaceState(null, '', u.pathname + u.search + u.hash);
   }
   venue = JSON.parse(localStorage.getItem(VENUE_KEY) || '""') || '';
@@ -421,7 +468,14 @@ async function load() {
     } else if (s) {
       skew = s.now - Date.now() / 1000;
     }
-    if (p && p.ok) { P = p.body; pushFollow(); }
+    if (p && p.ok) {
+      P = p.body; pushFollow();
+      // moved up off a waiting list: this phone's person now has an entry
+      if (me && me.key && !me.player && P.me && (P.me.entrants || []).length && S) {
+        const pl = (S.players || []).find(q => q.person_id === P.me.person_id);
+        if (pl) { me.player = pl.id; store.set(ME_KEY, me); }
+      }
+    }
     else if (p && p.status === 403 && me) { me.key = null; store.set(ME_KEY, me); }
     render();
   } catch (e) { /* hall wifi; the next push or tick catches up */ }
@@ -534,8 +588,10 @@ function stateOf(e, playerName) {
         table: tableName(t), table_no: t.number, match: m.id,
         opponent: side === 'a' ? m.b : m.a,
         partners: mine.filter(n => n !== playerName),
-        label: labelL(m.label), best_of: L.bestOf(m.scoring.best_of, m.scoring.points_to),
+        label: labelL(m.label), best_of: m.scoring.detail === 'sets' ? 'Best of ' + m.scoring.best_of
+          : L.bestOf(m.scoring.best_of, m.scoring.points_to),
         bo: m.scoring.best_of, pts: m.scoring.points_to, need: Math.floor(m.scoring.best_of / 2) + 1,
+        sets: m.scoring.detail === 'sets',
         since: m.started_ts || null,                       // PROPOSED in match_dto
       });
       break;
@@ -648,6 +704,9 @@ function heroData() {
     if (t.length) H.x = t[0];
     return H;
   }
+  // on a waiting list with nothing else going on tonight: where on it
+  const wH = heroWait();
+  if (wH && !t.some(x => ['playing', 'waiting', 'drawn', 'resting', 'entered'].includes(x.state))) return wH;
   if (!t.length) {
     if (SHELL !== 'tg') return null;
     const pend = (V.entries || []).find(e => e.status === 'pending');
@@ -660,6 +719,27 @@ function heroData() {
   H.x = x;
   H.also = t.slice(1);
   return H;
+}
+
+/* On a live waiting list (tt/server.py waiting_for), or checked in alone
+   waiting for a partner: the place in line is the number. */
+function heroWait() {
+  let w = null;
+  if (SHELL === 'tg') {
+    const e = V && (V.entries || []).find(e => e.status === 'waitlist');
+    if (e) w = { id: e.id, cup: e.cup, place: e.place, kind: e.kind };
+  } else {
+    w = ((PV() || (me && me.key && P && P.me ? P : null) || {}).waiting || [])[0] || null;
+  }
+  if (!w) return null;
+  if (w.kind === 'partner')
+    return { key: 'partner', kind: 'word', a: 4, big: L.partnerWord, m: L.partnerM, facts: [L.partnerF],
+      oppL: L.inCup, opp: w.cup, wl: w };
+  if (w.closed)
+    return { key: 'wlclosed', kind: 'word', a: 4, quiet: true, big: L.wlClosedWord, m: L.wlM,
+      facts: [L.wlClosed], oppL: L.inCup, opp: w.cup, wl: w };
+  return { key: 'wl' + w.place, kind: 'ahead', a: Math.min(w.place || 4, 4), big: (w.place || '•') + '.',
+    m: L.wlM, facts: [w.desk ? L.wlDesk : L.wlF], oppL: L.inCup, opp: w.cup, wl: w };
 }
 
 function heroFor(x) {
@@ -967,6 +1047,7 @@ function guideSteps() {
   // open play: the break goes with the line, first thing; elsewhere it waits below
   const first = r.open_play ? (own ? ['g1op', L.g1op] : ['g1opDesk', L.g1opDesk]) : ['g1', L.g1];
   return [r.queue && [...first, 'gsPlay'], r.balanced && ['gBal', L.gBal, 'gsPlay'],
+          (v.challenges || []).length && ['gCh', L.gCh, 'gsPlay'],
           ['g2', L.g2(push), 'gsPlay'],
           r.scores ? ['g3:' + (r.auto_min || 0), L.g3(r.auto_min), 'gsAfter'] : ['g3desk', L.g3desk, 'gsAfter'],
           r.scores && ['g6', L.g6, 'gsAfter'],
@@ -1015,6 +1096,8 @@ function howNow(x, v) {
 function actions(H) {
   const v = PV();
   const offer = SHELL === 'web' ? callCard() : '';
+  if (H && H.wl && SHELL === 'web' && me && me.key)
+    return `<div class="acts"><button class="btn ghost small" data-act="unwait" data-id="${esc(H.wl.id)}">${esc(L.unwait)}</button></div>` + offer;
   if (!v || !H || !H.x) return offer;
   const x = H.x;
   const how = howNow(x, v);
@@ -1068,7 +1151,16 @@ function actionButtons(v, x, offer) {
 function claims() {
   const v = PV();
   if (!v) return '';
-  return (v.confirm || []).map(c => `<div class="ask">
+  // a challenge waiting for this side's answer comes first: it expires
+  const inc = (v.challenges || []).map(x => x.mine).filter(c => c && c.incoming && c.state === 'open');
+  return inc.map(c => `<div class="ask">
+    <div class="micro">⚔️ ${esc(L.chH)}</div>
+    <div class="sc" style="font-size:22px">${esc(L.chInBy(nice(c.other)))}</div>
+    <div>${esc(L.chInQ)}</div>
+    <div class="row">
+      <button class="btn" data-act="ch-answer" data-id="${c.id}" data-yes="1">${esc(L.chYes)}</button>
+      <button class="btn no" data-act="ch-answer" data-id="${c.id}" data-yes="">${esc(L.chNo)}</button>
+    </div></div>`).join('') + (v.confirm || []).map(c => `<div class="ask">
     <div class="micro">${esc(c.fix ? L.fixBy(nice(c.by)) : L.claimBy(nice(c.by)))}</div>
     <div class="sc">${scoreLine(c.games)}</div>
     ${c.fix ? `<div class="micro">${esc(L.fixWas(scoreLine(c.was)))}</div>` : ''}
@@ -1412,7 +1504,7 @@ function resultsSection() {
     const aW = m.winner === 'a';
     const [sa, sb] = setsOf(m.games);
     // the winner is named first, so the games read from the winner's side
-    const sc = meta.walkover ? L.walkover : (m.games || []).map(g => aW ? `${g[0]}:${g[1]}` : `${g[1]}:${g[0]}`).join(' ');
+    const sc = meta.walkover ? L.walkover : scoreLine((m.games || []).map(g => aW ? g : [g[1], g[0]])).replace(/ · /g, ' ');
     const lb = labelL(m.label);
     const where = [showCup ? cupName(m.cup_id) : '', lb.toLowerCase() === cupName(m.cup_id).toLowerCase() ? '' : lb, sc].filter(Boolean).join(' · ');
     return `<div class="res${isMine(m, ids) ? ' me' : ''}"><span><span class="w">${esc(nice(aW ? m.a : m.b))}</span> <span class="l">${esc(L.beat(nice(aW ? m.b : m.a)))}</span>
@@ -1427,6 +1519,31 @@ function resultsSection() {
 }
 
 /* ------------------------------------------------------------ Mini App only */
+
+/* Fordern (plan 2): your challenge, if there is one, and otherwise who you
+   could challenge — folded, a tap away. Only in an open-play cup that
+   takes challenges; the server says which (App.challenge_view). */
+function challengeBlock() {
+  const v = PV();
+  const xs = (v && v.challenges) || [];
+  if (!xs.length) return '';
+  return xs.map(x => {
+    const c = x.mine;
+    const title = head(L.chH, xs.length > 1 ? x.cup : '');
+    if (c && !(c.incoming && c.state === 'open')) {
+      const line = c.state === 'open' ? L.chOut(nice(c.other), c.expires ? hhmm(c.expires) : '')
+        : c.state === 'on' ? L.chPlaying(nice(c.other)) : L.chOn(nice(c.other));
+      return title + `<div class="acts"><p class="note">⚔️ ${esc(line)}</p>${c.state === 'on' ? ''
+        : `<button class="btn ghost small" data-act="ch-off" data-id="${c.id}">${esc(L.chOff)}</button>`}</div>`;
+    }
+    if (c || !x.targets.length) return '';
+    const open = ui.chOpen === x.eid;
+    return `<details class="fold"${open ? ' open' : ''} data-ch="${esc(x.eid)}"><summary>${title}</summary>
+      <p class="note">${esc(L.chNote)}</p><div class="list">${x.targets.map(t =>
+        `<div class="res"><span><span class="w">${esc(nice(t.name))}</span></span>
+          <button class="btn ghost small" data-act="ch-to" data-to="${esc(t.eid)}">${esc(L.chGo)}</button></div>`).join('')}</div></details>`;
+  }).join('');
+}
 
 function evening() {
   if (SHELL !== 'tg' || !V) return '';
@@ -1495,12 +1612,13 @@ function entered(e) {
   const detail = e.kind === 'pair' ? L.pairWith(e.partner) : e.kind === 'seeking' ? (e.partner ? L.drawn(e.partner) : L.lookingFor) : '';
   const rsvp = e.status === 'pending' && soonTs() && !e.rsvp;
   return `<div class="card2 entry">
-    <div class="t"><b>${esc(e.cup)}</b><span class="tag">${esc(e.status === 'confirmed' ? L.confirmed : L.youreIn)}</span></div>
-    <p class="note">${esc([detail, e.rsvp === 'yes' ? L.comes : ''].filter(Boolean).join(' · '))}</p>
+    <div class="t"><b>${esc(e.cup)}</b><span class="tag">${esc(e.status === 'confirmed' ? L.confirmed
+      : e.status === 'prewait' || e.status === 'waitlist' ? L.listTag(e.place) : L.youreIn)}</span></div>
+    <p class="note">${esc([detail, e.rsvp === 'yes' ? L.comes : '', e.status === 'prewait' ? L.prewaitNote : ''].filter(Boolean).join(' · '))}</p>
     ${rsvp ? `<p class="q">${esc(L.comingQ)}</p><div class="acts flush">
       <button class="btn wide" data-act="rsvp" data-id="${esc(e.id)}" data-yes="1">${esc(L.yesSee)}</button>
       <button class="btn ghost" data-act="rsvp" data-id="${esc(e.id)}" data-yes="">${esc(L.cant)}</button></div>` : ''}
-    ${e.status === 'pending' ? `<button class="link" data-act="drop" data-id="${esc(e.id)}" data-cup="${esc(e.cup)}">${esc(L.drop)}</button>` : ''}
+    ${e.status === 'pending' || e.status === 'prewait' ? `<button class="link" data-act="drop" data-id="${esc(e.id)}" data-cup="${esc(e.cup)}">${esc(L.drop)}</button>` : ''}
   </div>`;
 }
 function openCup(c) {
@@ -1526,12 +1644,16 @@ function openPad(fix) {
     const f = (PV() || {}).fixable;
     if (!f) return;
     const games = Array.from({ length: f.bo }, (_, i) => f.games[i] ? f.games[i].map(String) : ['', '']);
-    ui.pad = { fix: f.match_id, games, opp: f.opponent, need: f.need, bo: f.bo, pts: f.pts,
-               best: L.bestOf(f.bo, f.pts) };
+    ui.pad = { fix: f.match_id, games: isSets(f.games) ? games.map(() => ['', '']) : games,
+               opp: f.opponent, need: f.need, bo: f.bo, pts: f.pts,
+               best: L.bestOf(f.bo, f.pts), sets: !!f.sets };
   } else {
     const x = playingNow();
     if (!x) return;
-    ui.pad = { games: Array.from({ length: x.bo || 3 }, () => ['', '']), opp: x.opponent, need: x.need || 2, bo: x.bo || 3, pts: x.pts || 11, best: x.best_of };
+    ui.pad = { games: Array.from({ length: x.bo || 3 }, () => ['', '']), opp: x.opponent, need: x.need || 2, bo: x.bo || 3, pts: x.pts || 11, best: x.best_of,
+               // a cup that asks for sets: the possible results are the
+               // whole pad, one tap each; points stay a link away
+               sets: !!x.sets };
   }
   renderPad();
   $('scrim').classList.add('on');
@@ -1544,6 +1666,17 @@ function padSend() {
   if (!st.decided) return;
   const fix = ui.pad.fix;
   act(fix ? 'fix' : 'score', fix ? { match_id: fix, games: st.done } : { games: st.done }, closePad);
+}
+/* One tap: the result, from this side. Sent straight away — it can be
+   taken back until the other side answers, like any report. */
+function padSets(w, l) {
+  if (!ui.pad) return;
+  const fix = ui.pad.fix;
+  act(fix ? 'fix' : 'score', fix ? { match_id: fix, sets: [w, l] } : { sets: [w, l] }, closePad);
+}
+function reportNow() {
+  const v = PV();
+  if (v && v.scores && playingNow() && !(v.reported || []).some(c => !c.fix) && !ui.pad) openPad();
 }
 function closePad() {
   ui.pad = null;
@@ -1558,9 +1691,28 @@ function padState() {
   const decided = w >= p.need || l >= p.need;
   return { done, w, l, decided, shown: decided ? done.length : Math.min(p.bo, Math.max(p.need, done.length + 1)) };
 }
+/* Every result a best-of-n can end in, from the reporter's side, wins
+   first: 2:0 · 2:1 · 1:2 · 0:2 for best of 3. */
+function setResults(need) {
+  const out = [];
+  for (let l = 0; l < need; l++) out.push([need, l]);
+  for (let w = need - 1; w >= 0; w--) out.push([w, need]);
+  return out;
+}
 function renderPad() {
   const p = ui.pad;
   if (!p) return;
+  if (p.sets && !p.points) {
+    $('pad').innerHTML = `<div class="grab"></div><h3>${esc(p.fix ? L.fixH : L.result)}</h3>
+      <p class="note">${esc([(LANG === 'de' ? 'gegen ' : 'against ') + nice(p.opp), p.best].filter(Boolean).join(' · '))}</p>
+      <div class="sets" style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:14px 0">
+        ${setResults(p.need).map(([w, l]) => `<button class="btn${w > l ? ' red' : ''} wide" data-act="pad-sets" data-w="${w}" data-l="${l}"
+          aria-label="${esc(w > l ? L.youWin(w, l) : L.youLose(w, l))}">${w}:${l}</button>`).join('')}
+      </div>
+      <p class="hint">${esc(L.setsNote)} <button class="link" data-act="pad-points">${esc(L.addPoints)}</button></p>
+      <p class="hint">${esc(p.fix ? L.fixNote(nice(p.opp)) : (PV() || {}).auto_min ? L.padNoteAuto(nice(p.opp), PV().auto_min) : L.padNote(nice(p.opp)))}</p>`;
+    return;
+  }
   const st = padState();
   const f = document.activeElement, fid = f && f.id;
   $('pad').innerHTML = `<div class="grab"></div><h3>${esc(p.fix ? L.fixH : L.result)}</h3>
@@ -1616,9 +1768,12 @@ function pickerRows(q) {
 function checkinBlock(qq) {
   const cups = (P && P.checkin) || [];
   if (!cups.length) return { regs: '', form: P && P.self_run && !P.venue ? `<p class="note">${esc(L.scanHint)}</p>` : '' };
-  const mine = savedRegs().filter(x => (ui.ciMine || {})[x.token] === 'pending');
+  // still to check in: expected, on the pre list, or lapsed (then the live list)
+  const mine = savedRegs().filter(x => ['pending', 'prewait', 'lapsed'].includes((ui.ciMine || {})[x.token]));
   const found = qq.length >= 2 && ui.ciQ === qq ? (ui.ciFound || []) : [];
   const cupSel = ui.ciCup && cups.find(c => c.id === ui.ciCup) ? ui.ciCup : cups[0].id;
+  // came from that cup's own poster: no choosing, its form straight away
+  const locked = ui.ciLock && cupSel === ui.ciCup;
   const pair = (cups.find(c => c.id === cupSel) || {}).entry === 'pair';
   const kind = ui.ciKind === 'seeking' ? 'seeking' : 'pair';
   return {
@@ -1629,7 +1784,7 @@ function checkinBlock(qq) {
       <b>${esc(r.name)}<small>${esc(L.ciRegRow(r.cup))}</small></b>
       <span class="s micro red">${esc(L.ciTap)}</span></button>`).join(''),
     form: `<div class="ci"><h4>${esc(L.ciH)}</h4><p class="note">${esc(L.ciP)} ${esc(L.ciReg)}</p>
-      ${cups.length > 1 ? `<div class="seg" style="grid-template-columns:repeat(${cups.length},1fr)">${cups.map(c =>
+      ${cups.length > 1 && !locked ? `<div class="seg" style="grid-template-columns:repeat(${cups.length},1fr)">${cups.map(c =>
         `<button type="button" class="${c.id === cupSel ? 'on' : ''}" data-act="ci-cup" data-cup="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>` : ''}
       <input class="in1" id="ci-name" data-ui="ci-name" value="${esc(ui.ciName || '')}" placeholder="${esc(L.ciName)}" autocomplete="name" autocapitalize="words">
       ${pair ? `<div class="seg"><button type="button" class="${kind === 'pair' ? 'on' : ''}" data-act="ci-kind" data-kind="pair">${esc(L.ciPairK)}</button>
@@ -1691,9 +1846,21 @@ async function checkin(data) {
     ui.ciName = ui.ciPartner = '';
     P = r.body.view || P;
     const c = r.body.checkin || {};
+    if (r.body.key && !r.body.player_id) {
+      // on the live waiting list: the phone is theirs now, its hero says
+      // where they stand, and the call comes here when a place frees
+      me = { event: (S.event || {}).id || '', player: null, key: r.body.key };
+      store.set(ME_KEY, me);
+      closePicker();
+      toast(toastText('waitlist'));
+      buzz('ok');
+      await load();
+      scrollTo({ top: 0 });
+      return;
+    }
     if (!r.body.key) {
       // on the list, waiting for a partner, or in already from the desk
-      toast(c.waiting ? L.ciWaiting : L.ciAlready);
+      toast(c.waiting ? L.ciWaiting : c.waitlist ? (c.desk ? L.wlDesk : toastText('waitlist')) : L.ciAlready);
       ui.ciMine = { ...(ui.ciMine || {}), [data.token || '']: 'confirmed' };
       $('names').innerHTML = pickerRows($('find').value);
       return;
@@ -1772,13 +1939,16 @@ function render(entering) {
   noticeResults();
   put($('bar'), bar());
   put($('asks'), claims());
-  const H = known() ? heroData() : null;
+  // a phone that holds a key but whose person is not in anything yet: on a
+  // waiting list (its hero says where), nothing to pick a name for
+  const listed = SHELL === 'web' && !known() && !!heroWait();
+  const H = known() ? heroData() : listed ? heroWait() : null;
   paintHero(H, entering);
   put($('under'), also(H) + actions(H));
   const pill = $('pill');
-  pill.hidden = SHELL !== 'web' || known();
+  pill.hidden = SHELL !== 'web' || known() || listed;
   if (!pill.hidden) put(pill, `<b>${esc(L.pillQ)}</b><span>${esc(P && (P.checkin || []).length ? L.pillCi : L.pillA)}</span>`);
-  put($('mine'), guide() + signup() + joinable() + evening());
+  put($('mine'), guide() + signup() + joinable() + challengeBlock() + evening());
   renderRoom();
   put($('tail'), howLink() + orga() + settings());
   if (ui.pad && !ui.pad.fix && !playingNow()) closePad();          // the referee got there first
@@ -1890,7 +2060,7 @@ document.addEventListener('click', async e => {
   if (a === 'me') return openPicker();
   if (a === 'pick') return pick(d.p, b);
   if (a === 'not-me') return forget();
-  if (a === 'ci-cup') { ui.ciCup = d.cup; $('names').innerHTML = pickerRows($('find').value); return; }
+  if (a === 'ci-cup') { ui.ciCup = d.cup; ui.ciLock = false; $('names').innerHTML = pickerRows($('find').value); return; }
   if (a === 'checkin-reg') return void checkin({ registration_id: d.id });
   if (a === 'checkin-mine') return void checkin({ token: d.token });
   if (a === 'ci-kind') { ui.ciKind = d.kind; $('names').innerHTML = pickerRows($('find').value); return; }
@@ -1910,6 +2080,9 @@ document.addEventListener('click', async e => {
   if (a === 'push-off') return void pushOff();
   if (a === 'no-show') { if (!(await ask(L.noShowQ(d.opp)))) return; return void act('no_show', {}); }
   if (a === 'kind') { ui.kind[d.cup] = d.k; buzz('light'); return render(); }
+  if (a === 'ch-to') return void act('challenge', { to: d.to });
+  if (a === 'ch-answer') return void act('challenge_answer', { id: +d.id, yes: !!d.yes });
+  if (a === 'ch-off') return void act('challenge_answer', { id: +d.id, withdraw: true });
   if (SHELL !== 'tg') {
     if (a === 'join') {
       const c = ((P && P.joinable) || []).find(x => x.id === d.cup);
@@ -1917,6 +2090,7 @@ document.addEventListener('click', async e => {
       const kind = { p: 'pair', k: 'seeking' }[k] || 'single';
       return void act('join', { cup_id: d.cup, kind, partner_name: ui.partner[d.cup] || '' });
     }
+    if (a === 'unwait') { if (!(await ask(L.unwaitQ))) return; return void act('unwait', { id: d.id }); }
     if (!PV()) return;
     if (a === 'rest') return void act('rest', { eid: d.eid, on: !!d.on });
     if (a === 'leave') { if (d.on && !(await ask(L.leaveQ))) return; return void act('leave', { eid: d.eid, on: !!d.on }); }
@@ -1925,6 +2099,8 @@ document.addEventListener('click', async e => {
     if (a === 'pad') { buzz('light'); return openPad(); }
     if (a === 'fix-pad') { buzz('light'); return openPad(true); }
     if (a === 'pad-send') return void padSend();
+    if (a === 'pad-sets') return void padSets(+d.w, +d.l);
+    if (a === 'pad-points') { ui.pad.points = true; return renderPad(); }
     return;
   }
   if (a === 'enter') {
@@ -1948,6 +2124,8 @@ document.addEventListener('click', async e => {
   if (a === 'pad') { buzz('light'); return openPad(); }
   if (a === 'fix-pad') { buzz('light'); return openPad(true); }
   if (a === 'pad-send') return void padSend();
+  if (a === 'pad-sets') return void padSets(+d.w, +d.l);
+  if (a === 'pad-points') { ui.pad.points = true; return renderPad(); }
   if (a === 'message') { const text = ui.msg.trim(); if (!text) return; return void act('message', { text }, () => { ui.msg = ''; }); }
   if (a === 'news') return void act('news', { on: !V.me.news });
   if (a === 'unlink') { if (!(await ask(L.unlinkQ))) return; return void act('unlink', {}); }
@@ -1967,7 +2145,22 @@ function start() {
     // a name from another evening is not this evening's
     if (SHELL === 'web' && me && S && S.event && me.event && me.event !== (S.event.id || '')) { me = null; store.del(ME_KEY); render(); }
     else if (SHELL === 'web' && me && !me.key && myPlayer()) claimKey(me.player);
+    // scanned a cup's own poster and not anybody here yet: its form, open
+    if (SHELL === 'web' && posterCup && !(me && me.key) && P
+        && (P.checkin || []).some(c => c.id === posterCup)) {
+      ui.ciCup = posterCup; ui.ciLock = true;
+      openPicker();
+    }
+    posterCup = '';
+    // opened from the "how did it go?" call (tt/push.py, plan 3.3):
+    // straight onto the score pad for the match on their table
+    if (location.hash === '#report') { history.replaceState(null, '', location.pathname + location.search); reportNow(); }
   });
+  if (SHELL === 'web' && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', e => {
+      if (e.data && e.data.open === '/#report') load().then(reportNow);
+    });
+  }
   IO.listen(load);
   pushInit();
   setInterval(load, 30000);
@@ -1983,6 +2176,11 @@ function start() {
     const n = $('num'); n.style.removeProperty('font-size'); fit(n, $('hero').clientWidth);
   });
   $('pill').addEventListener('click', openPicker);
+  // the challenge list stays open across redraws once opened
+  document.addEventListener('toggle', e => {
+    const el = e.target;
+    if (el && el.dataset && el.dataset.ch) ui.chOpen = el.open ? el.dataset.ch : (ui.chOpen === el.dataset.ch ? null : ui.chOpen);
+  }, true);
 }
 
 /* for the mockup's controls and for tests */
