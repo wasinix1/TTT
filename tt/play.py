@@ -20,6 +20,7 @@ passed, so a table never sits blocked on somebody without a phone.
 import hashlib
 import hmac
 
+from . import dispatch
 from .models import decide_winner, score_line, is_sets
 
 # How long after a result it can still be corrected from a phone: long
@@ -440,10 +441,27 @@ def no_show(app, p):
         raise ValueError("give them a couple of minutes to get to the table")
     other = "b" if side == "a" else "a"
     gone = side_entrants(s, m, other)
-    app.op_put_back({"match_id": m.id})
-    for eid in gone:
-        if eid in s.entrants:
-            s.append("rest_set", {"entrant_id": eid, "resting": True})
+    f = s.formats.get(m.format_id)
+    if f and not f.can_redispatch_pending():
+        # a draw that pairs on demand: the match is scrapped, and whoever
+        # came to the table keeps their turn — the front of the line, not
+        # the back, which is where the scrap alone would have put them for
+        # somebody else's absence. Seated again only once that is done.
+        here = side_entrants(s, m, side)
+        s.append("match_void", {"match_id": m.id})
+        for eid in gone:
+            if eid in s.entrants:
+                s.append("rest_set", {"entrant_id": eid, "resting": True})
+        dispatch.sync_queues(s)
+        for eid in here:
+            if any(q.entrant_id == eid for q in s.queue):
+                s.append("queue_move", {"entrant_id": eid, "to": "front"})
+        dispatch.tick(s)
+    else:
+        app.op_put_back({"match_id": m.id})
+        for eid in gone:
+            if eid in s.entrants:
+                s.append("rest_set", {"entrant_id": eid, "resting": True})
     return {"rested": [s.entrant_name(e) for e in gone]}
 
 

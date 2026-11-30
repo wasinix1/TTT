@@ -798,23 +798,37 @@ function elsewhereChip(r) {
   return x ? `<span class="chip" title="Called here once that match is over">${esc(nice(x.name))} playing in ${
     esc(x.cup || 'another cup')} · T${x.table}</span>` : '';
 }
+/* The pairing a queue will seat next is worked out, not booked, so it has
+   no actions of its own: "Change" opens a line per person in it, each with
+   To the back (somebody else is paired instead) and Sit out. */
+let pairOpen = null;
+const entName = id => ((S.entrants || []).find(x => x.id === id) || {}).name || '';
 function upTail(r) {
   // the front of the line is Next, as are any that will go on as soon as a
   // table frees (the board's on_deck); a pair still playing elsewhere is not
   const next = !r.blocked && (r.on_deck || r.position === 1);
   const acts = [
-    r.kind === 'fixture' && isAdmin() && !next
+    r.kind === 'fixture' && isAdmin() && !next && !r.again
       ? `<button class="link" data-act="seat" data-m="${r.id}">Seat now</button>` : '',
     r.kind === 'fixture' && isAdmin()
-      ? `<button class="link" data-act="put-back" data-m="${r.id}">Put back</button>` : '',
+      ? (r.again
+        ? `<button class="link" data-act="put-back" data-m="${r.id}" title="Not played again after all: both just carry on in the line">Drop</button>`
+        : `<button class="link" data-act="put-back" data-m="${r.id}">Put back</button>`) : '',
+    r.kind === 'waiting' && isAdmin() && !next
+      ? `<button class="link" data-act="q-move" data-to="front" data-e="${r.id}" data-n="${esc(nice(r.a))}">To the front</button>` : '',
+    r.kind === 'waiting' && isAdmin()
+      ? `<button class="link" data-act="q-move" data-to="back" data-e="${r.id}" data-n="${esc(nice(r.a))}">To the back</button>` : '',
     r.kind === 'waiting' && canScore()
       ? `<button class="link" data-act="rest" data-e="${r.id}" data-n="${esc(nice(r.a))}">Sit out</button>` : '',
+    r.kind === 'pairing' && canScore()
+      ? `<button class="link" data-act="pair-open" data-r="${esc(r.id)}">${pairOpen === r.id ? 'Close' : 'Change'}</button>` : '',
     r.kind === 'fixture' && canScore()
       ? `<button class="link" data-act="score" data-m="${r.id}">Enter result</button>` : '',
   ].filter(Boolean).join('');
   return `<span class="tail">
       ${r.kind === 'pairing' && !(canScore() && next) ? `<span class="chip" title="Worked out by the same rule that will seat them">next</span>` : ''}
-      ${r.deferred > 0 ? `<span class="chip">put back</span>` : ''}
+      ${r.again ? `<span class="chip" title="Its result was taken back: it is played again before any new pairing">again</span>`
+        : r.deferred > 0 ? `<span class="chip">put back</span>` : ''}
       ${elsewhereChip(r)}
       ${canScore() ? (next ? '<span class="tag-next">Next</span>' : '') : r.on_deck ? '<span class="ready">Get ready</span>' : ''}
       ${acts ? `<span class="ac">${acts}</span>` : ''}
@@ -825,7 +839,20 @@ function boardRow(r) {
     <span class="i">${String(r.position).padStart(2, '0')}</span>
     <span class="nm">${esc(nice(r.a))}${r.b ? `<span class="v">vs ${esc(nice(r.b))}</span>` : '<span class="v">waiting for a match</span>'}</span>
     ${upTail(r)}
-  </div>`;
+  </div>${r.kind === 'pairing' && pairOpen === r.id ? pairLines(r) : ''}`;
+}
+function pairLines(r) {
+  return (r.entrants || []).filter(Boolean).map(e => {
+    const n = esc(nice(entName(e)));
+    return `<div class="r sub">
+      <span class="i"></span>
+      <span class="nm">${n}</span>
+      <span class="tail">
+        ${isAdmin() ? `<button class="link" data-act="q-move" data-to="back" data-e="${e}" data-n="${n}">To the back</button>` : ''}
+        <button class="link" data-act="rest" data-e="${e}" data-n="${n}">Sit out</button>
+      </span>
+    </div>`;
+  }).join('');
 }
 
 let boardAll = false;
@@ -940,7 +967,7 @@ function cupColumn(c) {
       <div class="list slots3">${rows.map(r => `<div class="r hoverable${r.on_deck ? ' ondeck' : ''}">
           <span class="i">${String(r.position).padStart(2, '0')}</span>
           <span class="nm">${esc(nice(r.a))}<span class="v">${r.b ? 'vs ' + esc(nice(r.b)) : 'waiting for a match'}</span></span>
-          ${upTail(r)}</div>`).join('') || `<p class="blank">${f && f.complete ? 'All played.' : 'Nothing queued.'}</p>`}</div>
+          ${upTail(r)}</div>${r.kind === 'pairing' && pairOpen === r.id ? pairLines(r) : ''}`).join('') || `<p class="blank">${f && f.complete ? 'All played.' : 'Nothing queued.'}</p>`}</div>
     </div>
     <div class="blk">${standTop(f)}</div>
   </section>`;
@@ -3760,10 +3787,25 @@ document.addEventListener('click', async e => {
   if (a === 'recent-all') { recentAll = !recentAll; renderRecent(); return; }
   if (a === 'manual-open') { manualOpen = true; renderManual(); return; }
   if (a === 'manual-close') { manualOpen = false; renderManual(); return; }
+  if (a === 'pair-open') {
+    pairOpen = pairOpen === b.dataset.r ? null : b.dataset.r;
+    return void renderBelow();
+  }
+  if (a === 'q-move') {
+    const e = b.dataset.e, to = b.dataset.to, who = b.dataset.n || 'They';
+    const out = await api('queue_move', { entrant_id: e, to });
+    if (!out) return;
+    pairOpen = null;
+    if (out.table) return toast(`${who} on table ${out.table}`, 'Seated straight away');
+    return toast(to === 'front' ? `${who} to the front` : `${who} to the back`,
+      to === 'front' ? 'They are in the next pairing' : 'Behind everybody waiting now',
+      () => api('queue_move', { entrant_id: e, restore: out.was }));
+  }
   if (a === 'put-back') {
     const m = findMatch(b.dataset.m);
     const send = () => api('put_back', { match_id: b.dataset.m });
     const ok = m && m.table ? await swapTable(m.table, send) : await send();
+    if (ok && ok.dropped) return toast('Dropped', 'Not played again — both carry on in the line');
     if (ok) toast(ok.reseated ? 'Put back' : 'Put back',
       ok.reseated ? 'Nobody else could take the table, so the same pair went straight back on'
         : 'Sent to the end of the queue' + (m && m.table ? ' · ' + nowOn(m.table) : ''));

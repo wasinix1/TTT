@@ -2722,7 +2722,55 @@ def test_the_other_side_never_came():
                               s.matches[s.tables[1].match_id].entrant_b)
           or app.entrant_status(s.entrants[m.entrant_a]) == "playing",
           "the one who waited is back in the line")
+    here = s.matches[s.tables[1].match_id]
+    check(m.entrant_a in (here.entrant_a, here.entrant_b),
+          "and keeps their turn: the one who came is on the table again")
     shutil.rmtree(d)
+
+
+def test_the_line_can_be_reordered():
+    print("\n[open play and a paced Swiss: front, back, and a result taken back]")
+    from tt import board
+    for kind, cfg in (("open_play", {"mode": "singles", "by_results": False}),
+                      ("swiss", {"rounds": 5, "continuous": True, "paced": True})):
+        app, d = fresh()
+        s = app.store
+        for i in range(10):
+            add_player(app, f"P{i}", 5)
+        fid = app.act("admin", "add_format", {"kind": kind, "name": kind, "config": cfg})["format_id"]
+        for e in list(s.entrants):
+            app.act("admin", "join_queue", {"entrant_id": e, "format_id": fid})
+        app.act("admin", "start_format", {"id": fid})
+        up = lambda: board.cup_board(s, None, app)["up"]
+        eid = lambda n: next(e.id for e in s.entrants.values() if e.name == n)
+        names = lambda: [(r["kind"], r["a"], r["b"]) for r in up()]
+        before = names()
+        last = before[-1][1]
+        out = app.act("admin", "queue_move", {"entrant_id": eid(last), "to": "front"})
+        check(last in up()[0]["a"] + " " + up()[0]["b"], f"{kind}: to the front is the next pairing")
+        app.act("admin", "queue_move", {"entrant_id": eid(last), "restore": out["was"]})
+        check(names() == before, f"{kind}: and undo puts them back exactly")
+        first = before[0][1]
+        app.act("admin", "queue_move", {"entrant_id": eid(first), "to": "back"})
+        check(names()[-1][1] == first, f"{kind}: to the back is behind everybody waiting")
+        m = next(x for x in s.matches.values() if x.status == "live")
+        app.act("admin", "report", {"match_id": m.id, "games": [[11, 5], [11, 5]]})
+        app.act("admin", "reopen_match", {"match_id": m.id})
+        row = up()[0]
+        check(row["kind"] == "fixture" and row["id"] == m.id and row.get("again"),
+              f"{kind}: a result taken back is listed first, as a match to play")
+        check(not any(r["kind"] == "waiting" and r["id"] in (m.entrant_a, m.entrant_b) for r in up()),
+              f"{kind}: and its two are not listed twice")
+        other = next(x for x in s.matches.values() if x.status == "live" and x.id != m.id)
+        app.act("admin", "report", {"match_id": other.id, "games": [[11, 5], [11, 5]]})
+        check(m.status == "live", f"{kind}: it goes on the next free table")
+        check(not any(r["kind"] == "waiting" and r["id"] in (m.entrant_a, m.entrant_b) for r in up()),
+              f"{kind}: and nobody playing it still shows as waiting")
+        app.act("admin", "report", {"match_id": m.id, "games": [[11, 5], [11, 5]]})
+        app.act("admin", "reopen_match", {"match_id": m.id})
+        check(app.act("admin", "put_back", {"match_id": m.id}).get("dropped") and m.status == "void",
+              f"{kind}: or it can be dropped from the list")
+        shutil.rmtree(d)
 
 
 def test_the_board_draws_scramble_doubles_by_four():
@@ -4313,6 +4361,7 @@ if __name__ == "__main__":
     test_third_place_with_an_odd_bracket()
     test_the_podium_names_the_actual_winner()
     test_an_undone_result_is_not_an_orphan()
+    test_the_line_can_be_reordered()
     test_a_paced_swiss_says_when_it_cannot_come_out_even()
     test_lowering_the_round_count_cuts_off()
     test_an_even_round_count_does_not_warn()

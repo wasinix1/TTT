@@ -1602,6 +1602,13 @@ class App:
         m = s.matches[p["match_id"]]
         f = s.formats.get(m.format_id)
         pair = {x for x in (m.entrant_a, m.entrant_b) if x}
+        if m.status == "pending" and f and not f.can_redispatch_pending():
+            # a result taken back in a draw that pairs on demand, waiting to
+            # be played again: putting it back drops it. Nothing would ever
+            # seat it behind the others — it is first or nothing — and its
+            # players are in the line already, so they simply play on
+            s.append("match_void", {"match_id": m.id})
+            return {"dropped": True}
         if m.status == "pending" and f:
             # already waiting (from the Up next list): no table to free, just
             # move it behind every other fixture in its draw's line
@@ -1646,6 +1653,36 @@ class App:
         s.append("match_order", {"match_id": m.id, "deferred": front})
         dispatch.tick(s)
         return {"was": was, "table": m.table if m.status == "live" else None}
+
+    def op_queue_move(self, p):
+        """Somebody waiting to the front or the back of their draw's line,
+        in a draw that pairs on demand (open play, a paced or free-running
+        Swiss). The front is the next pairing, against the best opponent
+        free; the back is behind everybody waiting now, as if they had just
+        walked up. They stay in the line either way — Sit out is for
+        "not at all".
+
+        Undo is the same op with `restore`, the place they had (which the
+        first answer hands back as `was`)."""
+        s = self.store
+        eid = p.get("entrant_id") or ""
+        q = next((x for x in s.queue if x.entrant_id == eid), None)
+        if not q:
+            raise ValueError("they are not waiting any more")
+        was = {"passes": q.passes, "joined_seq": q.joined_seq}
+        if "restore" in p:
+            r = p["restore"] or {}
+            s.append("queue_move", {"entrant_id": eid, "passes": int(r.get("passes", 0)),
+                                    "joined_seq": int(r.get("joined_seq", q.joined_seq))})
+            return {"was": was}
+        to = p.get("to")
+        if to not in ("front", "back"):
+            raise ValueError("to the front or the back?")
+        s.append("queue_move", {"entrant_id": eid, "to": to})
+        dispatch.tick(s)
+        seated = next((m for m in s.matches.values() if m.status == "live"
+                       and eid in ([m.entrant_a, m.entrant_b] + list(m.meta.get("queued") or []))), None)
+        return {"was": was, "table": seated.table if seated else None}
 
     def op_reopen_match(self, p):
         """Undo a result. The match becomes unplayed again and anything it
@@ -3217,7 +3254,7 @@ OP_LEVEL = {
     "reset_format": 2, "swiss_cut_ko": 2, "set_resting": 1, "withdraw": 2,
     "add_cup": 2, "update_cup": 2, "remove_cup": 2, "merge_cups": 2,
     "join_queue": 1, "leave_queue": 1,
-    "report": 1, "void_match": 1, "reopen_match": 1, "put_back": 2, "assign": 2, "queue_front": 2,
+    "report": 1, "void_match": 1, "reopen_match": 1, "put_back": 2, "assign": 2, "queue_front": 2, "queue_move": 2,
     "manual_match": 2, "manual_result": 1, "event_meta": 2, "event_text_preview": 2, "rewind": 2,
     "new_event": 2, "create_event": 2, "set_phase": 2, "past_events": 2,
     "register": 0, "update_registration": 2,

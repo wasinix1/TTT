@@ -684,6 +684,30 @@ class Store:
         else:
             self.opted_out.discard(eid)
 
+    def _ev_queue_move(self, p, seq):
+        """Move somebody waiting to the front or the back of their line, or
+        put them back where they were (the undo). The line is read as most
+        passed-over first, then earliest in, so both ends are a matter of
+        those two numbers: the back is now, never passed over — exactly
+        where somebody who just walked up stands, and a new turn for the
+        "get ready" message — and the front is one pass more than anybody
+        else has, which also widens who they will accept, as waiting longest
+        always has. Setting a place outright replays the same whatever the
+        line looked like."""
+        q = next((x for x in self.queue if x.entrant_id == p["entrant_id"]), None)
+        if not q:
+            return
+        if "passes" in p:
+            q.passes = int(p["passes"])
+        if "joined_seq" in p:
+            q.joined_seq = int(p["joined_seq"])
+        if p.get("to") == "back":
+            q.passes, q.joined_seq = 0, seq
+        elif p.get("to") == "front":
+            line = [x.passes for x in self.queue
+                    if x.format_id == q.format_id and x is not q]
+            q.passes = max(line + [q.passes - 1]) + 1
+
     def _ev_queue_pass(self, p, seq):
         ids = set(p["entrant_ids"])
         for q in self.queue:
@@ -733,6 +757,18 @@ class Store:
         for t in self.tables.values():
             if t.match_id == m.id:
                 t.match_id = None
+        # off the line, as a match created at the table already takes them.
+        # This is for a fixture seated out of a draw that otherwise pairs on
+        # demand — a result taken back, re-seated — whose players were back
+        # in the line meanwhile and stayed listed there, waiting, while they
+        # played it
+        leaving = set(m.meta.get("queued") or [])
+        leaving.update(x for x in (m.entrant_a, m.entrant_b) if x)
+        if any(q.entrant_id in leaving for q in self.queue):
+            for q in self.queue:
+                if q.entrant_id in leaving:
+                    self.came_from[q.entrant_id] = q.format_id
+            self.queue = [q for q in self.queue if q.entrant_id not in leaving]
         m.table = n
         m.status = "live"
         m.queued_seq = seq

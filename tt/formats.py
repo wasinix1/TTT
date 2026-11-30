@@ -688,7 +688,36 @@ class OpenPlay(Format):
     def can_redispatch_pending(self):
         return False          # open play pairs at the moment of seating
 
+    @staticmethod
+    def match_entrants(m):
+        """Who a match of this draw takes: its two entrants, or for a
+        scramble the four solos it drew."""
+        return list(m.meta.get("queued") or [x for x in (m.entrant_a, m.entrant_b) if x])
+
+    def pending_fixtures(self, store):
+        # a scramble has no entrant per side, so is_filled says no; it is
+        # filled once it has the four it drew
+        return sorted((m for m in store.matches.values()
+                       if m.format_id == self.id and m.status == "pending"
+                       and len(self.match_entrants(m)) >= 2), key=self.order_key)
+
+    def _orphan(self, store, busy):
+        """A match of this draw waiting for a table with nobody to seat it:
+        a result taken back. Open play invents its matches at the table, so
+        nothing ever looked at one again — it sat there for the rest of the
+        evening, unseen and unscoreable, though Undo promised it could be
+        played again. It goes first, before any new pairing, as in a Swiss;
+        the console offers Enter result and Put back (drop it) on it."""
+        for m in self.pending_fixtures(store):
+            ents = self.match_entrants(m)
+            if all(store.entrant_available(e, busy) for e in ents):
+                return Proposal(self.id, match_id=m.id, entrants=ents)
+        return None
+
     def propose(self, store, busy, force=False):
+        orphan = self._orphan(store, busy)
+        if orphan:
+            return orphan
         entries = self._entries(store, busy)
         if len(entries) < self.min_entries():
             return None

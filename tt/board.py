@@ -137,12 +137,32 @@ def cup_board(store, cup_id, app):
     for f in running:
         if not f.uses_queue():
             continue
+        # a result taken back is a real match again, waiting to be played:
+        # listed as one, first, so it can be scored or dropped from here
+        orphans = f.pending_fixtures(store)
+        held = set()
+        for m in orphans:
+            ents = (f.match_entrants(m) if hasattr(f, "match_entrants")
+                    else [m.entrant_a, m.entrant_b])
+            held.update(ents)
+            rows.append({
+                "kind": "fixture", "id": m.id, "format_name": f.name,
+                "entrants": ents,
+                "a": app.side_name(m, "a"), "b": app.side_name(m, "b"),
+                "label": m.label, "scoring": m.scoring.to_dict(),
+                "deferred": int(m.meta.get("deferred", 0)),
+                "blocked": not all(store.entrant_available(e, busy) for e in ents),
+                "elsewhere": [x for e in ents for x in app.elsewhere(e)],
+                "again": True,
+            })
         qs = sorted([q for q in store.queue if q.format_id == f.id],
                     key=lambda q: (-q.passes, q.joined_seq))
         # scramble doubles draws four people a match, not two
         need = f.min_entries() if hasattr(f, "min_entries") else 2
         if len(qs) >= need:
             prop = f.propose(store, busy) or f.propose(store, busy, force=True)
+            if prop and prop.match_id:
+                prop = None          # the match taken back, listed above
             if prop and len(prop.entrants) >= 2:
                 ents = list(prop.entrants)
                 meta = (prop.create or {}).get("meta") or {}
@@ -157,6 +177,8 @@ def cup_board(store, cup_id, app):
                 })
                 qs = [q for q in qs if q.entrant_id not in ents]
         for q in qs:
+            if q.entrant_id in held:
+                continue             # listed with the match they owe
             rows.append({
                 "kind": "waiting", "id": q.entrant_id, "format_name": f.name,
                 "entrants": [q.entrant_id],

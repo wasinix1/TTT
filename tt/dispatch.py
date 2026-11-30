@@ -58,6 +58,15 @@ def resolve_walkovers(store):
 
 def _walkover_pass(store):
     for m in list(store.matches.values()):
+        f = store.formats.get(m.format_id)
+        if m.status == "pending" and f is not None and f.kind == "open_play":
+            # a result taken back in open play, waiting to be played again:
+            # nothing is owed in open play, so somebody gone home means the
+            # match is dropped, not won by whoever stayed
+            if any(store.withdrawn(e) for e in f.match_entrants(m)):
+                store.append("match_void", {"match_id": m.id})
+                return True
+            continue
         if m.status not in ("pending", "live") or not m.is_filled():
             continue
         a_out, b_out = store.withdrawn(m.entrant_a), store.withdrawn(m.entrant_b)
