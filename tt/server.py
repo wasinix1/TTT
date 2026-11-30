@@ -634,6 +634,8 @@ class App:
                 "idle_tables": board.idle_reservations(s) if role == "admin" else [],
                 # corrections players asked for on results already written
                 "corrections": play.corrections(self) if role in ("admin", "referee") else [],
+                # Fordern, for whoever runs the tables to set up on players' behalf
+                "challenges": self.challenge_board() if role in ("admin", "referee") else [],
                 "recent": [self.match_dto(m) for m in recent],
                 "formats": [s.formats[f].to_dict(s) for f in s.format_order
                             if f in s.formats],
@@ -1451,6 +1453,70 @@ class App:
         s.append("challenge_answer", {"id": c["id"], "yes": bool(p.get("yes"))})
         return {"state": "accepted" if p.get("yes") else "declined",
                 "by": s.entrant_name(c["from"])}
+
+    def op_ref_challenge(self, p):
+        """Fordern at the referee's table, for two teams who would rather
+        not do it on their phones: both are standing there and both said
+        yes, so it goes in accepted. If one of them already challenged the
+        other and it is still waiting for an answer, this is that answer."""
+        s = self.store
+        a, b = p.get("from") or "", p.get("to") or ""
+        f = self._challenge_draw(a)
+        if not f or b not in f.entrant_ids or not self._challenge_draw(b):
+            raise ValueError("These two can't challenge each other here.")
+        if a == b:
+            raise ValueError("Pick two different teams.")
+        same = next((c for c in s.active_challenges(f.id)
+                     if {c["from"], c["to"]} == {a, b}), None)
+        if same:
+            if s.challenge_state(same) == "open":
+                s.append("challenge_answer", {"id": same["id"], "yes": True})
+            return {"id": same["id"], "state": "accepted",
+                    "from": s.entrant_name(same["from"]), "to": s.entrant_name(same["to"])}
+        for x in (a, b):
+            if self._challenge_busy(x, f.id):
+                raise ValueError(f"{s.entrant_name(x)} already have a challenge — call that off first.")
+        if self._last_opponent(a, f.id) == b:
+            raise ValueError("They just played each other.")
+        cid = s.append("challenge_open", {"from": a, "to": b, "format_id": f.id,
+                                          "accepted": True})
+        return {"id": cid, "state": "accepted",
+                "from": s.entrant_name(a), "to": s.entrant_name(b)}
+
+    def op_ref_challenge_cancel(self, p):
+        """The referee calling a challenge off, asked or agreed, for either side."""
+        s = self.store
+        c = s.challenges.get(int(p.get("id") or 0))
+        if not c or s.challenge_state(c) not in ("open", "accepted"):
+            raise ValueError("That challenge is no longer waiting.")
+        s.append("challenge_answer", {"id": c["id"], "state": "withdrawn"})
+        return {"state": "withdrawn"}
+
+    def challenge_board(self):
+        """For the console: per open-play draw that takes challenges, who is
+        in it (with whom they last played, which they cannot challenge) and
+        the challenges still to be answered or played."""
+        s = self.store
+        out = []
+        for fid in s.format_order:
+            f = s.formats.get(fid)
+            cup = s.cups.get(s.cup_of_format(f)) if f else None
+            if not (f and cup and f.kind == "open_play" and f.status == "running"
+                    and f.mode() != "scramble" and s.cup_rule(cup.id, "challenges")):
+                continue
+            teams = [{"id": e, "name": s.entrant_name(e), "last": self._last_opponent(e, fid)}
+                     for e in f.entrant_ids if s.entrants.get(e) and s.entrants[e].active]
+            active = []
+            for c in s.active_challenges(fid):
+                st = s.challenge_state(c)
+                m = next((m for m in s.matches.values() if m.meta.get("challenge") == c["id"]
+                          and m.status == "live"), None)
+                active.append({"id": c["id"], "from": c["from"], "to": c["to"], "state": st,
+                               "a": s.entrant_name(c["from"]), "b": s.entrant_name(c["to"]),
+                               "table": m.table if m else None,
+                               "expires": c["ts"] + s.CHALLENGE_TTL if st == "open" else None})
+            out.append({"format_id": fid, "cup_id": cup.id, "teams": teams, "active": active})
+        return out
 
     def challenge_view(self, person_id):
         """What a phone shows of challenges for this person: the one they
@@ -3231,7 +3297,7 @@ OP_LEVEL = {
     "tg_register": 3, "tg_join": 3, "self_join": 3, "tg_attach": 3, "tg_link": 3, "tg_detach": 3, "tg_rsvp": 3,
     "score_claim": 3, "score_answer": 3, "score_withdraw": 3, "no_show": 3, "checkin": 3,
     "score_fix": 3, "claim_dismiss": 1,
-    "leave_list": 3, "release_no_shows": 2, "challenge": 3, "challenge_answer": 3, "to_waitlist": 2, "take_in": 2,
+    "leave_list": 3, "release_no_shows": 2, "challenge": 3, "challenge_answer": 3, "ref_challenge": 1, "ref_challenge_cancel": 1, "to_waitlist": 2, "take_in": 2,
 }
 
 # The door key is not a rung on the ladder above: it runs who is in the

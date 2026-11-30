@@ -289,6 +289,7 @@ function render() {
   renderCupTabs();
   renderTables();
   renderBelow();
+  renderChallenges();
   renderEditor();
   renderManual();
   renderRecent();
@@ -856,6 +857,55 @@ function renderBoard() {
   }).join('');
 }
 
+/* -- Fordern for the players ------------------------------------------
+
+   In an open-play cup that takes challenges (docs/self-run.md, Fordern),
+   two teams can ask whoever runs the tables to set one up instead of doing
+   it on their phones: tap who challenges, tap whom, done — it goes in
+   accepted, since both are standing there. An open one (asked on a phone,
+   no answer yet) can be accepted for them; any waiting one called off.
+   Everyone who already has a challenge is out of the picker, and so is the
+   opponent a team just played, as on the phone. */
+let chalPick = {};                 // format id -> the team picked first
+const chalDraws = () => canScore() ? (S.challenges || []).filter(d => inView(d.cup_id)) : [];
+const liveChal = d => d.active.filter(c => !(c.state === 'open' && c.expires && c.expires <= Date.now() / 1000));
+function chalState(c) {
+  if (c.state === 'on') return `<span class="chip state">on table ${esc(c.table || '')}</span>`;
+  if (c.state === 'open') return `<span class="chip">asked · until ${hhmm(c.expires)}</span>`;
+  return '<span class="chip hot">next time one is up</span>';
+}
+function chalDraw(d, many) {
+  const act = liveChal(d);
+  const busy = new Set(act.flatMap(c => [c.from, c.to]));
+  const free = d.teams.filter(t => !busy.has(t.id));
+  let pick = chalPick[d.format_id];
+  if (pick && !free.some(t => t.id === pick)) pick = chalPick[d.format_id] = null;
+  const me = pick && d.teams.find(t => t.id === pick);
+  const opp = me ? free.filter(t => t.id !== pick && t.id !== me.last) : [];
+  const chip = (t, a) => `<button class="tiny ghost" data-act="${a}" data-f="${d.format_id}" data-e="${t.id}">${esc(nice(t.name))}</button>`;
+  const rows = act.map(c => `<div class="r">
+      <span class="i">⚔</span>
+      <span class="nm">${esc(nice(c.a))}<span class="v">fordert ${esc(nice(c.b))}</span></span>
+      <span class="tail">${chalState(c)}
+        ${c.state === 'open' ? `<button class="link" data-act="chal-yes" data-a="${c.from}" data-b="${c.to}">They agree</button>` : ''}
+        ${c.state !== 'on' ? `<button class="link" data-act="chal-off" data-c="${c.id}">Call off</button>` : ''}</span>
+    </div>`).join('');
+  const picker = free.length < 2 ? '<p class="blank">Everybody here has a challenge already.</p>'
+    : !me ? `<p class="micro chq">Who challenges?</p><div class="chpick">${free.map(t => chip(t, 'chal-from')).join('')}</div>`
+    : `<p class="micro chq"><b>${esc(nice(me.name))}</b> challenge whom? <button class="link" data-act="chal-from" data-f="${d.format_id}" data-e="">Change</button></p>
+       <div class="chpick">${opp.map(t => chip(t, 'chal-to')).join('') || '<span class="blank">Nobody free to play them.</span>'}</div>`;
+  return `<div class="panel">
+    <div class="panel-head"><h2>Fordern${many ? ' · ' + esc(cupName(d.cup_id)) : ''}</h2>
+      <span class="note micro">${esc(many && isRef() ? cupName(d.cup_id) : 'played when one of them is next up')}</span></div>
+    <div class="panel-body flush">${rows ? `<div class="list">${rows}</div>` : ''}${picker}</div>
+  </div>`;
+}
+function renderChallenges() {
+  const el = $('challenges'); if (!el) return;
+  const ds = chalDraws();
+  el.innerHTML = ds.map(d => chalDraw(d, ds.length > 1)).join('');
+}
+
 /* -- below the tables ----------------------------------------------------
 
    One cup in view: three chapters side by side — Up next, Standings (and the
@@ -894,6 +944,7 @@ function refShell() {
     cols.appendChild(d);
   };
   mk('board', 'Up next', ['board']);
+  mk('chal', 'Fordern', ['challenges']);
   mk('ko', 'Knockout', ['brackets']);
   mk('stand', 'Standings', ['standings']);
   mk('recent', 'Results', ['manual-entry', 'recent']);
@@ -909,6 +960,8 @@ function refFolds() {
   const bs = (S.board || []).filter(b => inView(b.cup_id));
   const next = bs.flatMap(b => b.up)[0];
   set('board', next ? (next.b ? `${nice(next.a)} vs ${nice(next.b)}` : nice(next.a)) : 'nothing queued', filled('board'));
+  const ch = chalDraws().flatMap(d => liveChal(d));
+  set('chal', ch.length ? `${ch.length} waiting` : '', filled('challenges'));
   const fs = S.formats.filter(f => inView(f.cup_id));
   const br = fs.map(f => f.view && f.view.bracket).find(Boolean);
   const rd = br && (br.find(r => r.matches.some(m => !m.winner)) || br[br.length - 1]);
@@ -3644,6 +3697,26 @@ document.addEventListener('click', async e => {
     return void api('update_registration', { id: b.dataset.r, status: 'dropped' });
   }
   if (a === 'wiz-open') { openWizard(); return; }
+  if (a === 'chal-from') { chalPick[b.dataset.f] = b.dataset.e || null; renderChallenges(); return; }
+  if (a === 'chal-to') {
+    const from = chalPick[b.dataset.f];
+    chalPick[b.dataset.f] = null;
+    const out = await api('ref_challenge', { from, to: b.dataset.e });
+    if (out) toast(`${nice(out.from)} fordert ${nice(out.to)}`, 'Played as soon as one of them is next up',
+      () => api('ref_challenge_cancel', { id: out.id }));
+    else renderChallenges();
+    return;
+  }
+  if (a === 'chal-yes') {
+    const out = await api('ref_challenge', { from: b.dataset.a, to: b.dataset.b });
+    if (out) toast(`${nice(out.from)} fordert ${nice(out.to)} — accepted`);
+    return;
+  }
+  if (a === 'chal-off') {
+    const out = await api('ref_challenge_cancel', { id: +b.dataset.c });
+    if (out) toast('Challenge called off');
+    return;
+  }
   if (a === 'board-all') { boardAll = !boardAll; renderBoard(); return; }
   if (a === 'st-all') { standAll[b.dataset.k] = !standAll[b.dataset.k]; renderStandings(); return; }
   if (a === 'wiz-cancel') { wiz = null; renderSheet(); return; }

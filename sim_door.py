@@ -671,6 +671,46 @@ def test_challenge_silence_and_settings():
     shutil.rmtree(d)
 
 
+def test_challenge_at_the_referee():
+    print("\n[2: Fordern at the referee's table, for teams who would rather not use their phones]")
+    app, d = fresh()
+    s = app.store
+    cup, teams = challenge_night(app)
+    key = {e: k for k, e in teams}
+    ids = [e for _, e in teams]
+    m = on_table(app)
+    a, b, c, x = [e for e in ids if e not in (m.entrant_a, m.entrant_b)]
+    st = app.state("referee")["challenges"]
+    check(st and len(st[0]["teams"]) == 6, "the referee's screen lists the draw's teams to pick from")
+    check(not app.state("public")["challenges"], "the public view does not")
+    check(raises(lambda: app.act("public", "ref_challenge", {"from": a, "to": b}), PermissionError),
+          "and cannot set one up")
+    r = app.act("referee", "ref_challenge", {"from": a, "to": b})
+    check(s.challenge_state(s.challenges[r["id"]]) == "accepted",
+          "both stand at the table: it goes in accepted, nobody is asked")
+    check(raises(lambda: app.act("referee", "ref_challenge", {"from": a, "to": c})),
+          "one challenge per team, at the referee as on the phone")
+    hall(app, key[c], "challenge", {"to": x})
+    cid = max(s.challenges)
+    r2 = app.act("referee", "ref_challenge", {"from": x, "to": c})
+    check(r2["id"] == cid and s.challenge_state(s.challenges[cid]) == "accepted",
+          "a challenge asked on a phone is accepted for them, not doubled")
+    app.act("referee", "ref_challenge_cancel", {"id": cid})
+    check(s.challenge_state(s.challenges[cid]) == "withdrawn", "the referee can call one off")
+    finish(app, m)
+    check(raises(lambda: app.act("referee", "ref_challenge", {"from": m.entrant_a, "to": m.entrant_b})),
+          "not the opponent they just played")
+    seen = False
+    for _ in range(10):
+        mm = on_table(app)
+        if mm.meta.get("challenge") == r["id"]:
+            seen = True
+            break
+        finish(app, mm)
+    check(seen, "and the challenge the referee set up is played")
+    shutil.rmtree(d)
+
+
 def test_challenges_do_not_starve():
     print("\n[2: with challenges flying, everybody still plays]")
     import random
@@ -752,6 +792,7 @@ def run():
     test_lock_screen()
     test_tap_ledger()
     test_challenges()
+    test_challenge_at_the_referee()
     test_challenge_silence_and_settings()
     test_challenges_do_not_starve()
     test_challenge_calls()
