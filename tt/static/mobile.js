@@ -73,6 +73,13 @@ const STR = {
     inWord: 'In', inM: 'You’re in', inF: 'Your draw is still to come',
     inCup: 'In',
     almostWord: 'Almost', almostM: 'You’re on the list', almostF: c => `${c} · we confirm you at the door`,
+    // the waiting lists (docs/plan-door-challenge-friction.md 1b)
+    wlM: 'Waiting list', wlF: 'We’ll call you as soon as a place comes free.',
+    wlDesk: 'Please see the desk — they need to check who is who.',
+    wlClosed: 'The draw has started without you — play open play meanwhile?', wlClosedWord: 'Drawn',
+    partnerWord: 'Partner', partnerM: 'Looking for a partner', partnerF: 'You’ll play with the next one who checks in alone.',
+    unwait: 'Leave the waiting list', unwaitQ: 'Leave the waiting list? Your place in it goes.',
+    listTag: n => 'Waiting list · ' + n, prewaitNote: 'Full — come anyway: whoever is here moves up.',
     notinWord: 'Not in', notinM: 'You’re not entered tonight', notinF: 'Tell the door if you’d like to play',
     tonight: 'Tonight', thanksWord: 'Thanks', thanksM: 'Thanks for playing',
     daysTo: n => plural(n, 'day to go', 'days to go'), hoursTo: n => plural(n, 'hour to go', 'hours to go'), minsTo: n => plural(n, 'minute to go', 'minutes to go'),
@@ -170,7 +177,8 @@ const STR = {
          fix_disputed: 'That doesn’t match theirs — tell the organisers', rest_on: 'On a break — you won’t be called', rest_off: 'Welcome back — you’re in the line', leave_on: 'Signed out — safe home', leave_off: 'Glad you’re still here',
          sent: 'Sent — the other side confirms', agreed: 'Entered ✓', disputed: 'That doesn’t match — enter it again, both of you',
          stale: 'Already entered', gone: 'Already settled', withdrawn: 'Taken back', no_show: 'Table freed', in: 'You’re in ✓',
-         waiting: 'Looking for a partner — we’ll let you know' },
+         waiting: 'Looking for a partner — we’ll let you know',
+         waitlist: 'Full — you’re on the waiting list', unwait: 'Off the waiting list' },
   },
   de: {
     tables: r => r ? 'Tisch ' + r : 'Kein Tisch', table1: n => 'Tisch ' + n, allTables: 'Alle Tische',
@@ -191,6 +199,12 @@ const STR = {
     inWord: 'Dabei', inM: 'Du bist dabei', inF: 'Deine Auslosung kommt noch',
     inCup: 'Im',
     almostWord: 'Fast', almostM: 'Du stehst auf der Liste', almostF: c => `${c} · am Eingang bestätigen wir dich`,
+    wlM: 'Warteliste', wlF: 'Wir rufen euch, sobald ein Platz frei wird.',
+    wlDesk: 'Bitte kurz am Eingang melden — dort klären wir, wer wer ist.',
+    wlClosed: 'Die Auslosung läuft schon — solange Open play mitspielen?', wlClosedWord: 'Ausgelost',
+    partnerWord: 'Partner', partnerM: 'Partner:in gesucht', partnerF: 'Du spielst mit der nächsten Person, die allein eincheckt.',
+    unwait: 'Von der Warteliste gehen', unwaitQ: 'Von der Warteliste gehen? Dein Platz darauf ist dann weg.',
+    listTag: n => 'Warteliste · ' + n, prewaitNote: 'Voll — kommt trotzdem vorbei: wer da ist, rückt nach.',
     notinWord: 'Heute nicht', notinM: 'Heute bist du nicht eingetragen', notinF: 'Sag am Eingang Bescheid, wenn du mitspielen willst',
     tonight: 'Heute', thanksWord: 'Danke', thanksM: 'Danke fürs Mitspielen!',
     daysTo: n => plural(n, 'Tag bis zum Abend', 'Tage bis zum Abend'), hoursTo: n => plural(n, 'Stunde bis zum Abend', 'Stunden bis zum Abend'), minsTo: n => plural(n, 'Minute bis los geht’s', 'Minuten bis los geht’s'),
@@ -276,7 +290,8 @@ const STR = {
          fix_disputed: 'Passt nicht zur anderen Seite — sag der Orga Bescheid', rest_on: 'Pause — wir rufen dich nicht auf', rest_off: 'Willkommen zurück', leave_on: 'Gute Heimfahrt!', leave_off: 'Schön, dass du noch da bist',
          sent: 'Gesendet — die andere Seite bestätigt', agreed: 'Eingetragen ✓', disputed: 'Passt nicht zusammen — tragt es beide nochmal ein',
          stale: 'Schon eingetragen', gone: 'Schon erledigt', withdrawn: 'Zurückgezogen', no_show: 'Tisch frei', in: 'Du bist dabei ✓',
-         waiting: 'Partner:in gesucht — wir sagen Bescheid' },
+         waiting: 'Partner:in gesucht — wir sagen Bescheid' ,
+         waitlist: 'Voll — ihr steht auf der Warteliste', unwait: 'Von der Warteliste genommen' },
   },
 };
 let LANG = SHELL === 'tg' ? 'de' : 'en';
@@ -423,7 +438,14 @@ async function load() {
     } else if (s) {
       skew = s.now - Date.now() / 1000;
     }
-    if (p && p.ok) { P = p.body; pushFollow(); }
+    if (p && p.ok) {
+      P = p.body; pushFollow();
+      // moved up off a waiting list: this phone's person now has an entry
+      if (me && me.key && !me.player && P.me && (P.me.entrants || []).length && S) {
+        const pl = (S.players || []).find(q => q.person_id === P.me.person_id);
+        if (pl) { me.player = pl.id; store.set(ME_KEY, me); }
+      }
+    }
     else if (p && p.status === 403 && me) { me.key = null; store.set(ME_KEY, me); }
     render();
   } catch (e) { /* hall wifi; the next push or tick catches up */ }
@@ -650,6 +672,9 @@ function heroData() {
     if (t.length) H.x = t[0];
     return H;
   }
+  // on a waiting list with nothing else going on tonight: where on it
+  const wH = heroWait();
+  if (wH && !t.some(x => ['playing', 'waiting', 'drawn', 'resting', 'entered'].includes(x.state))) return wH;
   if (!t.length) {
     if (SHELL !== 'tg') return null;
     const pend = (V.entries || []).find(e => e.status === 'pending');
@@ -662,6 +687,27 @@ function heroData() {
   H.x = x;
   H.also = t.slice(1);
   return H;
+}
+
+/* On a live waiting list (tt/server.py waiting_for), or checked in alone
+   waiting for a partner: the place in line is the number. */
+function heroWait() {
+  let w = null;
+  if (SHELL === 'tg') {
+    const e = V && (V.entries || []).find(e => e.status === 'waitlist');
+    if (e) w = { id: e.id, cup: e.cup, place: e.place, kind: e.kind };
+  } else {
+    w = ((PV() || (me && me.key && P && P.me ? P : null) || {}).waiting || [])[0] || null;
+  }
+  if (!w) return null;
+  if (w.kind === 'partner')
+    return { key: 'partner', kind: 'word', a: 4, big: L.partnerWord, m: L.partnerM, facts: [L.partnerF],
+      oppL: L.inCup, opp: w.cup, wl: w };
+  if (w.closed)
+    return { key: 'wlclosed', kind: 'word', a: 4, quiet: true, big: L.wlClosedWord, m: L.wlM,
+      facts: [L.wlClosed], oppL: L.inCup, opp: w.cup, wl: w };
+  return { key: 'wl' + w.place, kind: 'ahead', a: Math.min(w.place || 4, 4), big: (w.place || '•') + '.',
+    m: L.wlM, facts: [w.desk ? L.wlDesk : L.wlF], oppL: L.inCup, opp: w.cup, wl: w };
 }
 
 function heroFor(x) {
@@ -1017,6 +1063,8 @@ function howNow(x, v) {
 function actions(H) {
   const v = PV();
   const offer = SHELL === 'web' ? callCard() : '';
+  if (H && H.wl && SHELL === 'web' && me && me.key)
+    return `<div class="acts"><button class="btn ghost small" data-act="unwait" data-id="${esc(H.wl.id)}">${esc(L.unwait)}</button></div>` + offer;
   if (!v || !H || !H.x) return offer;
   const x = H.x;
   const how = howNow(x, v);
@@ -1497,12 +1545,13 @@ function entered(e) {
   const detail = e.kind === 'pair' ? L.pairWith(e.partner) : e.kind === 'seeking' ? (e.partner ? L.drawn(e.partner) : L.lookingFor) : '';
   const rsvp = e.status === 'pending' && soonTs() && !e.rsvp;
   return `<div class="card2 entry">
-    <div class="t"><b>${esc(e.cup)}</b><span class="tag">${esc(e.status === 'confirmed' ? L.confirmed : L.youreIn)}</span></div>
-    <p class="note">${esc([detail, e.rsvp === 'yes' ? L.comes : ''].filter(Boolean).join(' · '))}</p>
+    <div class="t"><b>${esc(e.cup)}</b><span class="tag">${esc(e.status === 'confirmed' ? L.confirmed
+      : e.status === 'prewait' || e.status === 'waitlist' ? L.listTag(e.place) : L.youreIn)}</span></div>
+    <p class="note">${esc([detail, e.rsvp === 'yes' ? L.comes : '', e.status === 'prewait' ? L.prewaitNote : ''].filter(Boolean).join(' · '))}</p>
     ${rsvp ? `<p class="q">${esc(L.comingQ)}</p><div class="acts flush">
       <button class="btn wide" data-act="rsvp" data-id="${esc(e.id)}" data-yes="1">${esc(L.yesSee)}</button>
       <button class="btn ghost" data-act="rsvp" data-id="${esc(e.id)}" data-yes="">${esc(L.cant)}</button></div>` : ''}
-    ${e.status === 'pending' ? `<button class="link" data-act="drop" data-id="${esc(e.id)}" data-cup="${esc(e.cup)}">${esc(L.drop)}</button>` : ''}
+    ${e.status === 'pending' || e.status === 'prewait' ? `<button class="link" data-act="drop" data-id="${esc(e.id)}" data-cup="${esc(e.cup)}">${esc(L.drop)}</button>` : ''}
   </div>`;
 }
 function openCup(c) {
@@ -1618,7 +1667,8 @@ function pickerRows(q) {
 function checkinBlock(qq) {
   const cups = (P && P.checkin) || [];
   if (!cups.length) return { regs: '', form: P && P.self_run && !P.venue ? `<p class="note">${esc(L.scanHint)}</p>` : '' };
-  const mine = savedRegs().filter(x => (ui.ciMine || {})[x.token] === 'pending');
+  // still to check in: expected, on the pre list, or lapsed (then the live list)
+  const mine = savedRegs().filter(x => ['pending', 'prewait', 'lapsed'].includes((ui.ciMine || {})[x.token]));
   const found = qq.length >= 2 && ui.ciQ === qq ? (ui.ciFound || []) : [];
   const cupSel = ui.ciCup && cups.find(c => c.id === ui.ciCup) ? ui.ciCup : cups[0].id;
   // came from that cup's own poster: no choosing, its form straight away
@@ -1695,9 +1745,21 @@ async function checkin(data) {
     ui.ciName = ui.ciPartner = '';
     P = r.body.view || P;
     const c = r.body.checkin || {};
+    if (r.body.key && !r.body.player_id) {
+      // on the live waiting list: the phone is theirs now, its hero says
+      // where they stand, and the call comes here when a place frees
+      me = { event: (S.event || {}).id || '', player: null, key: r.body.key };
+      store.set(ME_KEY, me);
+      closePicker();
+      toast(toastText('waitlist'));
+      buzz('ok');
+      await load();
+      scrollTo({ top: 0 });
+      return;
+    }
     if (!r.body.key) {
       // on the list, waiting for a partner, or in already from the desk
-      toast(c.waiting ? L.ciWaiting : L.ciAlready);
+      toast(c.waiting ? L.ciWaiting : c.waitlist ? (c.desk ? L.wlDesk : toastText('waitlist')) : L.ciAlready);
       ui.ciMine = { ...(ui.ciMine || {}), [data.token || '']: 'confirmed' };
       $('names').innerHTML = pickerRows($('find').value);
       return;
@@ -1776,11 +1838,14 @@ function render(entering) {
   noticeResults();
   put($('bar'), bar());
   put($('asks'), claims());
-  const H = known() ? heroData() : null;
+  // a phone that holds a key but whose person is not in anything yet: on a
+  // waiting list (its hero says where), nothing to pick a name for
+  const listed = SHELL === 'web' && !known() && !!heroWait();
+  const H = known() ? heroData() : listed ? heroWait() : null;
   paintHero(H, entering);
   put($('under'), also(H) + actions(H));
   const pill = $('pill');
-  pill.hidden = SHELL !== 'web' || known();
+  pill.hidden = SHELL !== 'web' || known() || listed;
   if (!pill.hidden) put(pill, `<b>${esc(L.pillQ)}</b><span>${esc(P && (P.checkin || []).length ? L.pillCi : L.pillA)}</span>`);
   put($('mine'), guide() + signup() + joinable() + evening());
   renderRoom();
@@ -1921,6 +1986,7 @@ document.addEventListener('click', async e => {
       const kind = { p: 'pair', k: 'seeking' }[k] || 'single';
       return void act('join', { cup_id: d.cup, kind, partner_name: ui.partner[d.cup] || '' });
     }
+    if (a === 'unwait') { if (!(await ask(L.unwaitQ))) return; return void act('unwait', { id: d.id }); }
     if (!PV()) return;
     if (a === 'rest') return void act('rest', { eid: d.eid, on: !!d.on });
     if (a === 'leave') { if (d.on && !(await ask(L.leaveQ))) return; return void act('leave', { eid: d.eid, on: !!d.on }); }

@@ -271,6 +271,22 @@ def reminder(app, r, cup, start, now):
     return "\n".join(lines), kb
 
 
+def promoted(app, r, cup):
+    """A place came free and the waiting list moved them up."""
+    s = app.store
+    name = esc(cup.name if cup else "")
+    if r.status == "confirmed":
+        return (f"🎉 <b>Ihr seid drin — {name}.</b>\n"
+                "Ein Platz ist frei geworden. Die Wand ruft euch auf.")
+    start = s.starts_at_ts()
+    hold = s.hold_ts(cup)
+    when = (f" — startet {datetime.fromtimestamp(start).strftime('%H:%M')}" if start else "")
+    by = (f" Bitte bis {datetime.fromtimestamp(hold).strftime('%H:%M')} vor Ort einchecken,"
+          " sonst geht der Platz weiter." if hold else "")
+    return (f"🎉 <b>Ein Platz ist frei: ihr seid angemeldet für {name}</b>{when}.\n"
+            f"Kommt vorbei und checkt am Eingang ein.{by}")
+
+
 def thanks(app, ents):
     s = app.store
     lines = ["<b>Danke fürs Mitspielen!</b> 🏓", ""]
@@ -375,7 +391,7 @@ class Conversation:
         person = s.person_by_tg(uid)
         regs = [r for r in (s.registrations[i] for i in s.registration_order
                             if i in s.registrations)
-                if r.status not in ("dropped", "duplicate", "cancelled")
+                if r.status not in ("dropped", "duplicate", "cancelled", "lapsed")
                 and (r.tg_id == uid or (person and r.person_id == person.id))]
         pids = {p.id for p in s.players.values()
                 if person and p.person_id == person.id}
@@ -579,11 +595,18 @@ class Conversation:
             if reg:
                 shown = True
                 done = reg.status == "confirmed"
-                lines.append(f"✓ <b>{esc(cup.name)}</b>{_reg_detail(s, reg)}"
-                             + (" — bestätigt" if done else ""))
+                listed = reg.status in s.LISTS
+                place = (next((i for i, x in enumerate(s.waiting_list(cid, reg.status), 1)
+                               if x.id == reg.id), 0) if listed else 0)
+                lines.append((f"⏳ <b>{esc(cup.name)}</b>{_reg_detail(s, reg)} — Warteliste, Platz {place}"
+                              if listed else
+                              f"✓ <b>{esc(cup.name)}</b>{_reg_detail(s, reg)}"
+                              + (" — bestätigt" if done else "")))
+                if reg.status == "prewait":
+                    lines.append("Kommt trotzdem vorbei — wer da ist, rückt nach.")
                 if reg.rsvp == "yes":
                     lines[-1] += " · 👍"
-                if not done:
+                if not done and reg.status != "waitlist":
                     kb.append([button(f"✓ {cup.name} · abmelden …", f"x?:{reg.id}")])
             elif cup.registration == "open" and not s.shows_console():
                 shown = True
@@ -649,7 +672,15 @@ class Conversation:
     def _card_live(self, me, kb, coarse=False):
         s = self.store
         if not me.ents:
-            waiting = [r for r in me.regs if r.status == "pending"]
+            listed = [r for r in me.regs if r.status == "waitlist"]
+            if listed:
+                r = listed[0]
+                cup = s.cups.get(r.cup_id)
+                place = next((i for i, x in enumerate(s.waiting_list(r.cup_id, "waitlist"), 1)
+                              if x.id == r.id), 0)
+                return [f"⏳ <b>Warteliste · {place}.</b> {esc(cup.name if cup else '')} — "
+                        "wir rufen euch, sobald ein Platz frei wird."]
+            waiting = [r for r in me.regs if r.status in ("pending", "prewait")]
             if waiting:
                 cup = s.cups.get(waiting[0].cup_id)
                 return [f"Du stehst auf der Liste für <b>{esc(cup.name if cup else '')}</b> — "
@@ -933,7 +964,7 @@ class Conversation:
             ok = reg and (reg.tg_id == uid or (me.person and reg.person_id == me.person.id))
         if not ok:
             raise ValueError("Das ist nicht deine Anmeldung.")
-        if not any_status and reg.status != "pending":
+        if not any_status and reg.status not in ("pending", "prewait"):
             raise ValueError("Die ist schon am Eingang bestätigt.")
         return reg
 
@@ -1041,6 +1072,10 @@ class Conversation:
         extra = (f"\nDu spielst mit <b>{esc(out['matched_with'])}</b>."
                  if out.get("matched_with") else "")
         notice = f"✓ Angemeldet für <b>{esc(out['cup'])}</b>.{extra}"
+        if out.get("status") == "prewait":
+            notice = (f"⏳ <b>{esc(out['cup'])}</b> ist voll — du stehst auf der Warteliste "
+                      f"(Platz {out.get('place', '?')}). Wird ein Platz frei, sagen wir dir "
+                      "Bescheid. Kommt trotzdem vorbei — wer da ist, rückt nach.")
         if mid:
             self.refresh(uid, mid, notice)
         else:

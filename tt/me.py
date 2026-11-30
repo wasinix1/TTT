@@ -121,7 +121,10 @@ def view(bot, uid):
                 "id": r.id, "cup_id": r.cup_id, "cup": cup.name if cup else "",
                 "kind": r.kind, "status": r.status, "rsvp": r.rsvp,
                 "partner": r.partner_name or (mate.name if mate else ""),
-                "drawn": bool(mate)})
+                "drawn": bool(mate),
+                # on a waiting list: where (docs/plan-door-challenge-friction.md 1b)
+                "place": (next((i for i, x in enumerate(s.waiting_list(r.cup_id, r.status), 1)
+                                if x.id == r.id), 0) if r.status in s.LISTS else 0)})
         if phase in ("announced", "registration"):
             taken = {r.cup_id for r in me.regs}
             for cid in s.cup_order:
@@ -265,6 +268,7 @@ def act(bot, user, op, d):
         out = c.register(uid, d.get("cup_id") or "", d.get("kind") or "s", name,
                          " ".join(str(d.get("partner") or "").split())[:60])
         toast = ("Du bist schon dabei" if out.get("already")
+                 else f"Voll — Warteliste, Platz {out.get('place')}" if out.get("status") == "prewait"
                  else f"Mit {out['matched_with']} zugelost ✓" if out.get("matched_with")
                  else "Angemeldet ✓")
     elif op == "join":
@@ -274,6 +278,7 @@ def act(bot, user, op, d):
                          " ".join(str(d.get("partner") or "").split())[:60])
         toast = ("Du bist schon dabei" if out.get("already")
                  else "Partner:in gesucht — wir sagen Bescheid" if out.get("waiting")
+                 else f"Voll — Warteliste, Platz {out['waitlist']}" if out.get("waitlist")
                  else f"Dabei in {out['cup']} ✓")
     elif op == "drop":
         reg = c._my_reg(uid, d.get("id") or "")

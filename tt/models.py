@@ -156,6 +156,14 @@ class Cup:
     # open play: minutes past "running long" after which a match nobody
     # entered anything for is dropped (tt/play.py drop_unentered); 0 waits
     void_after_min: Optional[int] = None
+    # How long past the event's start an entry made ahead holds its place
+    # (docs/plan-door-challenge-friction.md 1b). Once it is up, every entry
+    # still expected and not in the hall lapses, and the waiting list moves
+    # up. None is the default, HOLD_MIN; 0 holds them all evening. Minutes
+    # after the start rather than a clock time, so it carries over to the
+    # next event with the cup. Only a cup with a limit lapses anybody:
+    # without one there is nothing to free.
+    hold_min: Optional[int] = None
 
     def to_dict(self):
         return asdict(self)
@@ -177,7 +185,14 @@ class Registration:
     partner_strength: float = 5.0
     team_name: str = ""
     note: str = ""
-    status: str = "pending"        # pending | confirmed | dropped | duplicate | cancelled
+    # pending | confirmed | dropped | duplicate | cancelled, and the two
+    # waiting lists (docs/plan-door-challenge-friction.md 1b):
+    #   prewait  signed up from home while the cup was full. Holds no place;
+    #            before the doors open it moves up to pending
+    #   waitlist in the hall, waiting for a place. Holds no place; it is the
+    #            only way into a full cup once the doors are open
+    #   lapsed   was pending, did not come by the cup's hold time
+    status: str = "pending"
     entrant_id: Optional[str] = None
     matched_with: Optional[str] = None   # kind = seeking: the other one looking
     created_ts: float = 0.0
@@ -205,6 +220,22 @@ class Registration:
     partner_token: str = ""
     partner_tg_id: Optional[int] = None
     partner_holder: str = ""
+    # Where it stands on a waiting list: the seq of the event that put it at
+    # the back of one. Checking in from the pre list keeps it (signing up
+    # early counts, once you are here); anything that sends somebody to the
+    # back of a list sets it anew.
+    wait_seq: int = 0
+    # In the hall without a place in the cup yet: on the live list, or a lone
+    # seeker who checked in and waits for a partner. Never lapses.
+    present: bool = False
+    # who the partner is, settled at the door when a pair joins the live list
+    partner_person_id: Optional[str] = None
+    # Going home and coming back to a full cup: the entry it returns, rather
+    # than a new one, so tonight's results stay theirs
+    rejoin: bool = False
+    # the desk has to say who somebody is before they can move up
+    desk: bool = False
+    promoted_ts: Optional[float] = None   # when a waiting list moved it up
 
     def to_dict(self):
         d = asdict(self)

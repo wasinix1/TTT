@@ -676,7 +676,8 @@ def test_the_desk_payload():
 
     desk = app.desk_state("door")
     check(desk["cups"][0]["id"] == cup and set(desk["cups"][0]) == {"id", "name", "entry", "registration",
-                                                                   "max_entrants", "taken"},
+                                                                   "max_entrants", "taken",
+                                                                   "waiting", "prewait", "hold_ts"},
           "the desk gets the cups and only what it needs of them")
     check(sum(r["status"] == "pending" for r in desk["registrations"]) == 1,
           "the one entry still expected")

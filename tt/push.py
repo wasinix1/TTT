@@ -41,13 +41,15 @@ WORDS = {
            "claim": lambda b: f"{b} reported a result", "claim_b": lambda g: f"{g} — is that right?",
            "fix": lambda b: f"{b} says your last result was wrong",
            "fix_b": lambda g: f"It should be {g} — is that right?",
-           "table": lambda n: f"Table {n}"},
+           "table": lambda n: f"Table {n}",
+           "in": lambda c: f"You’re in — {c}", "in_b": "A place came free. The wall will call you."},
     "de": {"go": lambda t: f"{t} — du bist dran", "against": lambda o: f"gegen {o}",
            "next": "Gleich bist du dran", "next_b": lambda t: f"Der erste freie Tisch ist deiner · {t}",
            "claim": lambda b: f"{b} meldet ein Ergebnis", "claim_b": lambda g: f"{g} — stimmt das?",
            "fix": lambda b: f"{b} meldet einen Fehler im letzten Ergebnis",
            "fix_b": lambda g: f"Richtig wäre {g} — stimmt das?",
-           "table": lambda n: f"Tisch {n}"},
+           "table": lambda n: f"Tisch {n}",
+           "in": lambda c: f"Ihr seid drin — {c}", "in_b": "Ein Platz ist frei geworden. Die Wand ruft euch auf."},
 }
 
 
@@ -197,6 +199,14 @@ class Push:
                         out.append((f"claim:{c['id']}:{who}", who,
                                     {"kind": "claim", "by": self.app.side_name(m, c["side"]),
                                      "games": view, "fix": bool(c.get("fix"))}))
+            # a waiting list moved them up (server.App._promote): once
+            for r in s.registrations.values():
+                if r.status != "confirmed" or not r.promoted_ts or now - r.promoted_ts > STALE:
+                    continue
+                cup = s.cups.get(r.cup_id)
+                for who in {r.person_id, r.partner_person_id} & people:
+                    out.append((f"in:{r.id}:{who}", who,
+                                {"kind": "in", "cup": cup.name if cup else ""}))
         return out
 
     def _boards(self):
@@ -225,6 +235,9 @@ class Push:
                  if nums else "")
             return {"title": W["next"], "body": W["next_b"](t).rstrip(" ·"),
                     "tag": "ttt-call", "topic": "call"}
+        if what["kind"] == "in":
+            return {"title": W["in"](what["cup"]), "body": W["in_b"],
+                    "tag": "ttt-call", "topic": "call", "sticky": True}
         g = " ".join(f"{a}:{b}" for a, b in what["games"])
         if what.get("fix"):
             return {"title": W["fix"](what["by"]), "body": W["fix_b"](g),

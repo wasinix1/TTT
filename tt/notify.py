@@ -140,7 +140,29 @@ def plan(app, ok_chats, now):
                 prio=0, ttl=STALE, ref={"kind": "claim", "c": c["id"]}))
 
     out += _reminders(app, ok_chats, now)
+    out += _promoted(app, ok_chats, now)
     out += _thanks(app, reach)
+    return out
+
+
+def _promoted(app, ok_chats, now):
+    """A waiting list moved somebody up (server.App._promote): told once.
+    Before the doors it is a place to come for; in the hall it is a place
+    in the cup."""
+    s = app.store
+    out = []
+    for r in s.registrations.values():
+        if not r.promoted_ts or now - r.promoted_ts > STALE \
+                or r.status not in ("pending", "confirmed"):
+            continue
+        chats = {c for c in (_reg_chat(s, r, ok_chats),
+                             (s.people[r.partner_person_id].tg_id
+                              if r.partner_person_id in s.people else None),
+                             r.partner_tg_id) if c and c in ok_chats}
+        cup = s.cups.get(r.cup_id)
+        text = copy.promoted(app, r, cup)
+        for chat in chats:
+            out.append(_notice(f"up:{r.id}:{r.status}:{chat}", chat, text, prio=0, ttl=STALE))
     return out
 
 

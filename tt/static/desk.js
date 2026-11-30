@@ -486,8 +486,10 @@ function walkMsg(st) {
     return `<b>${esc(label(regNames(st.reg)))}</b> registered ${esc(when(st.reg.created_ts))}.
       ${card && !card.seeking ? `<button type="button" class="link" data-act="checkin" data-k="${esc(card.key)}">Check that in instead</button>` : ''}`;
   }
-  if (cup.max_entrants && cup.taken >= cup.max_entrants && !V.walk.seek)
-    return `<b>${esc(cup.name)}</b> is full at ${cup.max_entrants}. Take somebody off, or raise the limit in Setup.`;
+  if (walkFull())
+    return `<b>${esc(cup.name)}</b> is full at ${cup.max_entrants}${cup.waiting ? `, ${cup.waiting} waiting` : ''}.
+      Put them on the waiting list, or take them in anyway.
+      <button type="button" class="link" data-act="walk-force">Trotzdem rein</button>`;
   if (st.here) return `<b>${esc(label(st.names))}</b> ${st.here.players.length > 1 ? 'are' : 'is'} already here, in at ${esc(clock(st.here.added_ts))}.
     <button type="button" class="link" data-sel-ent="${st.here.id}">Show</button> Adding again enters them as “${esc(st.as)}”.`;
   const w = V.walk;
@@ -496,7 +498,14 @@ function walkMsg(st) {
   if (w.seek) return `<b>${esc(w.name.trim())}</b> → ${esc(cup.name)}, matched with the next person looking`;
   return `<b>${esc(label(st.names.filter(n => nk(n))))}</b> → ${esc(cup.name)}`;
 }
+/* A walk-in to a cup with no place for them, or with people waiting
+   ahead of them: the waiting list, unless the desk says otherwise. */
+function walkFull() {
+  const cup = cupById(V.wcup) || {};
+  return !!cup.max_entrants && !beforeDoors() && (cup.taken >= cup.max_entrants || cup.waiting > 0);
+}
 function walkButton(st) {
+  if (walkFull() && !st.reg) return 'Put on the waiting list';
   if (V.walk.seek) return 'Put down as looking';
   if (st.here) return `Add as “${esc(st.as)}”`;
   return nk(V.walk.name) ? `Check in ${esc(V.walk.partner && (cupById(V.wcup) || {}).entry === 'pair' ? 'team' : V.walk.name.trim())}` : 'Check in walk-in';
@@ -564,8 +573,41 @@ function renderSide() {
       <small>${pairCups.length > 1 ? esc(cupName(c.cup)) + ' · ' : ''}matched with the next person who comes alone</small></span></button>`).join('')
       || '<div class="empty2">Nobody.</div>'}${moreBtn('seek', seek)}</div>` : '';
 
+  // The waiting lists (docs/plan-door-challenge-friction.md 1b): in the
+  // hall, in order — the list moves up by itself as places free; Reinnehmen
+  // takes somebody in now, over the limit. Before the doors (and for whoever
+  // has not come yet) the pre list. And the button that frees the places of
+  // entries that never came.
+  const byWait = (a, b) => (a.wait_seq || 0) - (b.wait_seq || 0);
+  const live = D.registrations.filter(r => inView(r.cup_id) && r.status === 'waitlist').sort(byWait);
+  const pre = D.registrations.filter(r => inView(r.cup_id)
+    && (r.status === 'prewait' || (!beforeDoors() && r.status === 'lapsed'))).sort(byWait);
+  const place = r => D.registrations.filter(x => x.cup_id === r.cup_id && x.status === r.status
+    && (x.wait_seq || 0) <= (r.wait_seq || 0)).length;
+  const noShows = beforeDoors() ? [] : cups.filter(c => c.max_entrants && D.registrations.some(r =>
+    r.cup_id === c.id && r.status === 'pending' && !r.present));
+  const waitHTML = live.length || pre.length || noShows.length ? `<div class="blk2 wl"><h3>Waiting list <span>${live.length}</span></h3>
+    ${five('wl', live).map(r => `<div class="r2"><div><b>${place(r)}. ${esc(label(regNames(r)))}</b><small>${
+        D.cups.length > 1 ? esc(cupName(r.cup_id)) + ' · ' : ''}${r.desk ? 'needs you: who is who? · '
+        : ''}${r.rejoin ? 'came back after going home' : r.kind === 'seeking' ? 'looking for a partner' : 'in the hall'}</small>
+      <div class="two"><button class="btn tiny" data-act="take-in" data-r="${r.id}">Reinnehmen</button>
+        <button class="link" data-act="drop-one" data-r="${r.id}">Off the list</button></div></div></div>`).join('')
+      || '<div class="empty2">Nobody waiting in the hall.</div>'}${moreBtn('wl', live)}
+    ${pre.length ? `<h3 style="margin-top:10px">${beforeDoors() ? 'Pre list' : 'Not here yet'} <span>${pre.length}</span></h3>
+      ${five('pre', pre).map(r => `<div class="r2"><div><b>${r.status === 'prewait' ? place(r) + '. ' : ''}${esc(label(regNames(r)))}</b><small>${
+          D.cups.length > 1 ? esc(cupName(r.cup_id)) + ' · ' : ''}${r.status === 'lapsed' ? 'lapsed: not here by the hold time'
+          : beforeDoors() ? 'moves up when a place frees' : 'on the pre list — keeps its place once here'}</small>
+        ${beforeDoors() ? '' : `<div class="two"><button class="btn tiny" data-act="to-wl" data-r="${r.id}">Here → waiting list</button></div>`}</div></div>`).join('')}${moreBtn('pre', pre)}` : ''}
+    ${noShows.map(c => `<div class="two" style="margin-top:8px">${V.confirm === 'release:' + c.id
+      ? `<span>Free every place in ${esc(c.name)} held by an entry nobody checked in?</span>
+         <button class="btn tiny" data-act="release" data-c="${c.id}">Free them</button>
+         <button class="link" data-act="unconfirm">Cancel</button>`
+      : `<button class="btn ghost tiny" data-act="release-ask" data-c="${c.id}">Nicht Erschienene freigeben${
+          D.cups.length > 1 ? ' · ' + esc(c.name) : ''}</button>${c.hold_ts
+          ? `<small>by itself at ${esc(clock(c.hold_ts))}</small>` : ''}`}</div>`).join('')}</div>` : '';
+
   const gone = D.registrations.filter(r => (filtering() || inView(r.cup_id))
-    && ['dropped', 'duplicate', 'cancelled'].includes(r.status) && matchQ(regNames(r)));
+    && ['dropped', 'duplicate', 'cancelled'].concat(beforeDoors() ? ['lapsed'] : []).includes(r.status) && matchQ(regNames(r)));
   const off = `<details class="blk2" id="resolved"${V.openRes ? ' open' : ''}><summary><h3>Taken off the list <span>${gone.length}</span></h3></summary>
     ${five('gone', gone).map(r => `<div class="r2"><div><span class="muted">${esc(label(regNames(r)))}</span><small>${D.cups.length > 1 ? esc(cupName(r.cup_id)) + ' · ' : ''}${
       r.status === 'duplicate' ? 'duplicate, cleared' : r.status === 'cancelled' ? 'cancelled it themselves'
@@ -578,7 +620,7 @@ function renderSide() {
       `<li><span>${esc(clock(l.ts))}</span><b>${esc(l.by || '')}</b><span>${esc(l.text)}</span></li>`).join('')}</ul>${moreBtn('act', D.activity)}` : '<div class="empty2">Nothing yet.</div>'}</details>`;
   const keys = `<div class="keys2"><span><span class="kbd">/</span>find</span><span><span class="kbd">↵</span>check in the top match</span>
     <span><span class="kbd">↑ ↓</span>move</span><span><span class="kbd">n</span>walk-in</span><span><span class="kbd">Esc</span>clear</span></div>`;
-  return `<aside class="side2">${walkForm()}${attnHTML}${justIn}${looking}${off}${act}${keys}</aside>`;
+  return `<aside class="side2">${walkForm()}${attnHTML}${waitHTML}${justIn}${looking}${off}${act}${keys}</aside>`;
 }
 
 /* -------------------------------------------------------- Same person?
@@ -833,7 +875,7 @@ function render() {
   };
   const strip = !n ? '' : `<div class="strip${n === 1 ? ' one' : n > 4 ? ' many' : ''}" style="--n:${n}">${
     n > 1 ? tile('', 'Everyone', '', V.view === 'desk' && !V.cup, 'all') : ''}${
-    D.cups.map(c => tile(c.id, c.name, c.max_entrants ? `${c.taken} of ${c.max_entrants} places taken` : '',
+    D.cups.map(c => tile(c.id, c.name, c.max_entrants ? `${c.taken} of ${c.max_entrants} places taken${c.waiting ? ` · ${c.waiting} waiting` : ''}` : '',
       V.view === 'desk' && (V.cup === c.id || n === 1))).join('')}</div>`;
   const top = `<div class="dtop">
       <label class="find"><input type="search" id="q" value="${esc(V.q)}" placeholder="Type a name…" autocomplete="off"
@@ -882,12 +924,13 @@ async function dropRegs(regs, what, status = 'dropped', sameAs = '') {
   for (const r of regs) {
     const data = { id: r.id, status };
     if (sameAs) data.same_as = sameAs;
-    if (await api('update_registration', data)) done.push(r.id);
+    if (await api('update_registration', data)) done.push([r.id, r.status]);
   }
   if (!done.length) return;
   if (V.sel && regs.some(r => V.sel.key === r.id)) V.sel = null;
+  // undo puts each back where it was: expected, or its place on a waiting list
   toast(`${what} the list`, async () => {
-    for (const id of done) await api('update_registration', { id, status: 'pending' });
+    for (const [id, was] of done) await api('update_registration', { id, status: was || 'pending' });
   });
 }
 
@@ -905,13 +948,28 @@ async function checkInAll() {
     async () => { for (const id of ids) await api('remove_entrant', { id }); });
 }
 
-async function walkIn() {
+async function walkIn(force) {
   const w = V.walk, cup = cupById(V.wcup) || {};
   const st = walkState();
   if (!nk(w.name)) return toast('Who is it? Type a name first.');
   if (cup.entry === 'pair' && !w.seek && !nk(w.partner)) return toast('Who is the partner? Or tick “No partner yet”.');
+  if (walkFull() && !force && !st.reg) {
+    const names = st.names.map(n => n.trim());
+    const out = await api('to_waitlist', {
+      cup_id: V.wcup, kind: w.seek ? 'seeking' : names.length > 1 ? 'pair' : 'single',
+      name: names[0], partner_name: w.seek ? '' : names[1] || '',
+      team_name: names.length > 1 ? (w.team || '').trim() : '' });
+    if (!out) return;
+    toast(out.status === 'waitlist'
+      ? `${label(names)} on the waiting list, ${out.place}.${out.desk ? ' Who is who needs you: see the list.' : ''}`
+      : `${label(names)} — there was a place after all: check them in from Expected`,
+      () => api('update_registration', { id: out.registration_id, status: 'dropped' }));
+    V.walk = { name: '', partner: '', team: '', seek: false };
+    render();
+    return;
+  }
   if (w.seek) {
-    const out = await api('add_registration', { cup_id: V.wcup, name: w.name.trim() });
+    const out = await api('add_registration', { cup_id: V.wcup, name: w.name.trim(), waitlist: !!force });
     if (!out) return;
     toast(out.matched_with ? `${w.name.trim()} matched with ${out.matched_with} — check them in together from Expected`
       : `${w.name.trim()} is waiting for a partner`,
@@ -922,7 +980,7 @@ async function walkIn() {
     const p0 = personNamed(names[0]), p1 = names[1] && personNamed(names[1]);
     const out = await api('admit', {
       cup_id: V.wcup, kind: names.length > 1 ? 'pair' : 'single',
-      name: names[0], partner_name: names[1] || '',
+      name: names[0], partner_name: names[1] || '', force: !!force,
       // a name the team chose; left empty, the entry is the two names joined
       team_name: names.length > 1 ? (w.team || '').trim() : '',
       person_id: p0 ? p0.id : undefined, partner_person_id: p1 ? p1.id : undefined,
@@ -1018,6 +1076,27 @@ document.addEventListener('click', async ev => {
       return;
     }
     if (act === 'drop-one') { const r = regById(d.r); return r && dropRegs([r], `${label(regNames(r))} taken off`); }
+    if (act === 'take-in') {
+      const r = regById(d.r);
+      const out = r && await api('take_in', { registration_id: r.id });
+      if (out) toast(`${label(regNames(r))} taken in`, () => api('remove_entrant', { id: out.entrant_id }));
+      return;
+    }
+    if (act === 'to-wl') {
+      const r = regById(d.r);
+      const out = r && await api('to_waitlist', { registration_id: r.id });
+      if (out) toast(out.status === 'confirmed' ? `${label(regNames(r))} — a place was free: in`
+        : `${label(regNames(r))} on the waiting list, ${out.place}.`);
+      return;
+    }
+    if (act === 'release-ask') { V.confirm = 'release:' + d.c; return render(); }
+    if (act === 'release') {
+      V.confirm = '';
+      const out = await api('release_no_shows', { cup_id: d.c });
+      if (out) toast(`${out.lapsed} ${out.lapsed === 1 ? 'place' : 'places'} freed`);
+      return;
+    }
+    if (act === 'walk-force') return walkIn(true);
     if (act === 'putback') {
       const r = regById(d.r);
       if (r && await api('update_registration', { id: r.id, status: 'pending' }))

@@ -1445,7 +1445,7 @@ function openWizard() {
       // a cup whose players enter results and that never said how long an
       // unanswered one waits starts at two minutes. A cup that said keeps it
       score_auto_min: c.score_auto_min == null && c.player_scores ? AUTO_DEFAULT : c.score_auto_min,
-      void_after_min: c.void_after_min,
+      void_after_min: c.void_after_min, hold_min: c.hold_min,
     };
   });
   if (!cups.length) {
@@ -2032,12 +2032,19 @@ function selfRunSection() {
       <span class="sub" style="grid-column:1/4">Nothing entered and running long: dropped</span>
       <select data-cuprule="void_after_min" data-cup="${esc(id)}" ${sc ? '' : 'disabled'}>${[0, 5, 10].map(n =>
         `<option value="${n}" ${n === drop ? 'selected' : ''}>${n ? 'after ' + n + ' min' : 'waits'}</option>`).join('')}</select>` : '';
+    // a cup with a limit: how long an entry from home holds its place
+    // after the start, before the waiting list gets it (plan 1b)
+    const hold = c && c.max_entrants ? (c.hold_min == null ? 15 : +c.hold_min) : null;
+    const held = hold == null ? '' : `
+      <span class="sub" style="grid-column:1/4">Entries not checked in by the start lose their place</span>
+      <select data-cuprule="hold_min" data-cup="${esc(id)}">${[0, 5, 10, 15, 30, 45, 60].map(n =>
+        `<option value="${n}" ${n === hold ? 'selected' : ''}>${n ? n + ' min after' : 'never'}</option>`).join('')}</select>`;
     return `<div class="drow" style="--cols:1fr 96px 96px 140px">
       <span><b>${esc(c ? c.name : 'Tonight')}</b></span>
       ${c ? box('self_checkin', rule(c, 'self_checkin')) : '<span class="sub">—</span>'}
       ${box('player_scores', sc)}
       <select data-cuprule="score_auto_min" data-cup="${esc(id)}" ${sc ? '' : 'disabled'}>${[0, 2, 3, 5, 10].map(n =>
-        `<option value="${n}" ${n === auto ? 'selected' : ''}>${n ? 'after ' + n + ' min' : 'waits'}</option>`).join('')}</select>${none}</div>`;
+        `<option value="${n}" ${n === auto ? 'selected' : ''}>${n ? 'after ' + n + ' min' : 'waits'}</option>`).join('')}</select>${none}${held}</div>`;
   };
   return sblock('Players on their own',
     'Per cup: whether people check themselves in from their phone, enter their own results, and how long a result nobody answers waits.',
@@ -3340,7 +3347,7 @@ document.addEventListener('change', e => {
   }
   if (e.target.dataset.cuprule) {
     const k = e.target.dataset.cuprule, cup = e.target.dataset.cup;
-    const v = k === 'score_auto_min' || k === 'void_after_min' ? +e.target.value : e.target.checked;
+    const v = ['score_auto_min', 'void_after_min', 'hold_min'].includes(k) ? +e.target.value : e.target.checked;
     const c = cup && S.cups.find(x => x.id === cup);
     // switching own results on for a cup that never said how long to wait:
     // silence counts as yes after two minutes, as in the wizard
@@ -3567,7 +3574,7 @@ document.addEventListener('click', async e => {
         name: c.name, blurb: c.blurb, entry: c.entry, registration: c.registration,
         max_entrants: c.max_entrants,
         self_checkin: c.self_checkin, player_scores: c.player_scores, score_auto_min: c.score_auto_min,
-        void_after_min: c.void_after_min,
+        void_after_min: c.void_after_min, hold_min: c.hold_min,
         kind: c.kind || '',
         config: c.kind ? formatConfig('w' + i + '_', c.kind) : {},
       })),

@@ -203,11 +203,15 @@ function renderJoin() {
     // the entry's own link into the bot: one tap and the table calls for this
     // entry come to their phone (docs/telegram.md)
     const tg = draft.done.telegram;
+    const wl = draft.done.place;
     box.innerHTML = joinShell(`<div class="done-card">
-        <h2>Du stehst auf der Liste</h2>
+        <h2>${wl ? `Warteliste — Platz ${esc(wl)}` : 'Du stehst auf der Liste'}</h2>
         <p>${esc(draft.done.name)} — ${esc(draft.done.cup)}</p>
         ${draft.done.team ? '<p>Dein:e Partner:in muss sich nicht extra anmelden — eure Anmeldung gilt fürs ganze Team.</p>' : ''}
-        <p>Mehr ist nicht nötig. Wir bestätigen alle am Abend selbst — komm einfach vorbei.</p>
+        <p>${wl ? `${esc(draft.done.cup)} ist voll. Wird vor dem Abend ein Platz frei, rückst du automatisch nach`
+          + (tg ? ' — per Telegram sagen wir dir Bescheid.' : ' — dein Link unten zeigt es.')
+          + ' Kommt trotzdem vorbei: wer da ist, rückt nach.'
+          : 'Mehr ist nicht nötig. Wir bestätigen alle am Abend selbst — komm einfach vorbei.'}</p>
         ${draft.done.token ? linkBox(draft.done.token,
           'Mit diesem Link kannst du deine Anmeldung ansehen, die Anmerkung ändern oder dich abmelden. '
           + 'Dieses Handy merkt ihn sich — schick ihn gern auch deinem Team.') : ''}
@@ -227,7 +231,8 @@ function renderJoin() {
   if (!draft.cup_id || !open.some(c => c.id === draft.cup_id)) draft.cup_id = open[0].id;
   const cup = open.find(c => c.id === draft.cup_id);
   const pair = cup.entry === 'pair';
-  const cupLabel = c => c.name + (ENTRY[c.entry] ? ' · ' + ENTRY[c.entry] : '') + (c.full ? ' · voll belegt' : '');
+  // full is not closed: a sign-up goes on the waiting list (plan 1b)
+  const cupLabel = c => c.name + (ENTRY[c.entry] ? ' · ' + ENTRY[c.entry] : '') + (c.full ? ' · voll — Warteliste' : '');
 
   const here = saved();
   box.innerHTML = joinShell(`<div class="jform">
@@ -302,6 +307,7 @@ async function send(distinct) {
     else {
       twice = null;
       draft.done = { name: who, cup: j.cup, team, token: j.token, telegram: j.telegram || '',
+                     place: j.status === 'prewait' ? (j.place || '?') : 0,
                      partner: team ? draft.partner_name.trim() : '',
                      partner_token: j.partner_token || '', partner_telegram: j.partner_telegram || '' };
       remember({ id: j.registration_id, name: who, cup: j.cup, token: j.token, telegram: j.telegram || '' });
@@ -356,6 +362,7 @@ async function meDo(op, extra, msg) {
 const STATUS_DE = {
   pending: 'Angemeldet', confirmed: 'Vor Ort bestätigt', cancelled: 'Abgemeldet',
   dropped: 'Nicht mehr auf der Liste', duplicate: 'Doppelt angemeldet',
+  prewait: 'Warteliste', waitlist: 'Warteliste vor Ort', lapsed: 'Platz verfallen',
 };
 
 function renderMe(box) {
@@ -380,6 +387,9 @@ function renderMe(box) {
     cancelled: 'Du hast dich abgemeldet.',
     dropped: 'Diese Anmeldung steht nicht mehr auf der Liste. Frag gern vor Ort nach.',
     duplicate: 'Ihr wart doppelt angemeldet — die andere Anmeldung gilt.',
+    prewait: `Ihr steht auf der Warteliste (Platz ${me.place || '?'}). Kommt trotzdem vorbei — wer da ist, rückt nach.`,
+    waitlist: `Ihr steht vor Ort auf der Warteliste (Platz ${me.place || '?'}). Wir rufen euch, sobald ein Platz frei wird.`,
+    lapsed: 'Ihr wart bis zum Beginn nicht eingecheckt, deshalb ist der Platz weitergegangen. Meldet euch vor Ort — ihr kommt auf die Warteliste.',
   }[me.status] || '';
   const note = meNote ?? me.note;
   box.innerHTML = `<div class="me">
@@ -424,7 +434,7 @@ function cupCard(c, done) {
       ${done && !podium ? `<div class="line">Keine Ergebnisse erfasst.</div>` : ''}
     </div>
     ${!done && c.registration === 'open'
-      ? (c.full ? '<span class="tag">Voll belegt</span>' : '<span class="tag open">Anmeldung offen</span>') : ''}
+      ? (c.full ? '<span class="tag">Voll — Warteliste offen</span>' : '<span class="tag open">Anmeldung offen</span>') : ''}
   </div>`;
 }
 

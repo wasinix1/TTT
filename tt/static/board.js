@@ -133,6 +133,11 @@ function howTo(S, bs) {
     scores ? ['Nach dem Spiel', 'Ergebnis eintragen — die andere Seite bestätigt'] : null,
   ].filter(Boolean);
   const qr = code ? `/api/qr.svg?u=${encodeURIComponent(location.origin + '/checkin?v=' + code)}` : '';
+  // how full each cup with a limit is, once the doors are open: the part of
+  // the door poster that cannot be printed ("Doppel: 14 von 16 · Warteliste 2")
+  const counts = S.cups.filter(c => c.door && rule(c, 'self_checkin')).map(c =>
+    `${c.name}: ${c.door.taken} von ${c.door.max}` + (c.door.waiting ? ` · Warteliste ${c.door.waiting}` : ''));
+  if (counts.length) steps.push(['Plätze', counts.join(' · ')]);
   const html = `${qr ? `<img src="${qr}" alt="" onerror="this.remove()">` : ''}
     <ol>${steps.map(([h, t]) => `<li><b>${esc(h)}</b>${esc(t)}</li>`).join('')}</ol>`;
   if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }

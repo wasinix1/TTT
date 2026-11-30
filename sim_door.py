@@ -150,10 +150,261 @@ def test_silence_default_in_the_wizard():
     shutil.rmtree(d)
 
 
+# --------------------------------------------------------------- phase 1
+
+def sign_up(app, cup, a, b):
+    """An entry made from home on the landing page."""
+    return app.act("public", "register", {"cup_id": cup, "kind": "pair", "name": a,
+                                          "partner_name": b})
+
+
+def never_over(app, cup, what):
+    s = app.store
+    c = s.cups[cup]
+    n = len(s.cup_pool(cup))
+    check(not c.max_entrants or n <= c.max_entrants, f"the pool stays within the limit ({what})")
+
+
+def statuses(app, cup):
+    return {r.name: r.status for r in app.store.regs_for_cup(cup, None)}
+
+
+def test_the_two_waiting_lists():
+    print("\n[1b: a full cup has a pre list from home and a live list in the hall]")
+    app, d = fresh()
+    s = app.store
+    cup = doubles_night(app, limit=2, phase="registration", start=False)
+    a = sign_up(app, cup, "Anna Alt", "Ben Berg")
+    b = sign_up(app, cup, "Cem Cat", "Dana Dorn")
+    check(a["status"] == "pending" and b["status"] == "pending", "two entries fill the two places")
+    c = sign_up(app, cup, "Eva Ernst", "Finn Fuchs")
+    check(c["status"] == "prewait" and c.get("place") == 1,
+          "the third is not turned away: it goes on the pre list, first")
+    dd = sign_up(app, cup, "Gil Gans", "Hana Hahn")
+    check(dd["status"] == "prewait" and dd.get("place") == 2, "and the fourth behind it")
+    check(s.cup_taken(cup) == 2, "the pre list holds no place")
+    # a drop before the doors moves the head of the pre list up
+    app.act("public", "reg_cancel", {"token": a["token"]})
+    st = statuses(app, cup)
+    check(st["Eva Ernst"] == "pending" and st["Gil Gans"] == "prewait",
+          "a place freed before the doors moves the pre list's head up to an ordinary entry")
+    check(s.registrations[c["registration_id"]].promoted_ts, "and remembers it moved up")
+    check(not s.cup_pool(cup), "still only an intent: nobody is in the pool from home")
+    view = app.act("public", "reg_view", {"token": dd["token"]})
+    check(view["status"] == "prewait" and view.get("place") == 1,
+          "the personal link shows the pre list and where on it")
+
+    # the doors open
+    app.act("admin", "set_phase", {"phase": "doors"})
+    app.act("admin", "start_format", {"id": s.cups[cup].format_id})
+    app.act("admin", "update_cup", {"id": cup, "max_entrants": 2})
+    check(statuses(app, cup)["Gil Gans"] == "prewait", "once the doors are open the pre list never moves on its own")
+    # a walk-in to a full cup is on the live list, and holds a key
+    w = hall(app, "", "checkin", {"cup_id": cup, "kind": "pair", "name": "Ida Igel",
+                                   "partner_name": "Jan Jung"})
+    check(w["checkin"].get("waitlist") == 1 and w.get("key"),
+          "a walk-in to a full cup lands on the live list, first, and its phone holds a key")
+    check(w["toast"] == "waitlist", "and is told so")
+    me = hall(app, w["key"], "", post=False)
+    check(me["waiting"] and me["waiting"][0]["place"] == 1, "its phone shows where it is on the list")
+    # the pre entry arrives: ahead of the walk-in, because it signed up first
+    g = hall(app, "", "checkin", {"token": dd["token"]})
+    check(g["checkin"].get("waitlist") == 1, "a pre-list entry checking in keeps its place, ahead of a later walk-in")
+    check(app.wait_place(s.registrations[w_reg(app, "Ida Igel")]) == 2, "the walk-in is now second")
+    never_over(app, cup, "doors")
+    shutil.rmtree(d)
+
+
+def w_reg(app, name):
+    return next(r.id for r in app.store.registrations.values() if r.name == name
+                and r.status not in ("cancelled", "dropped"))
+
+
+def test_open_play_moves_the_live_list_all_night():
+    print("\n[1b: in open play a team going home lets the next one in]")
+    app, d = fresh()
+    s = app.store
+    cup = doubles_night(app, limit=2)
+    ka, ea, _ = pair_in(app, cup, "Anna Alt", "Ben Berg")
+    kc, ec, _ = pair_in(app, cup, "Cem Cat", "Dana Dorn")
+    w1 = hall(app, "", "checkin", {"cup_id": cup, "kind": "pair", "name": "Eva Ernst", "partner_name": "Finn Fuchs"})
+    w2 = hall(app, "", "checkin", {"cup_id": cup, "kind": "pair", "name": "Gil Gans", "partner_name": "Hana Hahn"})
+    check(w1["checkin"]["waitlist"] == 1 and w2["checkin"]["waitlist"] == 2, "two pairs wait, in order")
+    check(not any(r.status == "waitlist" for r in s.registrations.values()
+                  if r.entrant_id in s.entrants), "nobody on the list is in the pool")
+    hall(app, ka, "leave", {"eid": ea, "on": 1})
+    never_over(app, cup, "after a team went home")
+    eva = s.registrations[w_reg(app, "Eva Ernst")]
+    check(eva.status == "confirmed" and s.entrants[eva.entrant_id].active,
+          "a team going home moves the head of the live list straight in")
+    check(app.entrant_status(s.entrants[eva.entrant_id]) in ("waiting", "playing"),
+          "and into the line")
+    v = hall(app, w1["key"], "", post=False)
+    check(not v["waiting"] and v["me"]["entrants"] == [eva.entrant_id],
+          "the phone that waited is now that entry's phone")
+    # the team that went home comes back: the back of the list
+    r = hall(app, ka, "leave", {"eid": ea, "on": 0})
+    check(r.get("waitlist") == 2 and not s.entrants[ea].active,
+          "coming back to a full cup is the back of the live list")
+    check(app.wait_place(s.registrations[w_reg(app, "Gil Gans")]) == 1, "behind whoever was waiting")
+    # Gil leaves the list from their phone, and the returning team is next
+    gid = w_reg(app, "Gil Gans")
+    hall(app, w2["key"], "unwait", {"id": gid})
+    check(s.registrations[gid].status == "cancelled", "somebody on the list can leave it from their phone")
+    app.act("admin", "update_cup", {"id": cup, "max_entrants": 3})
+    check(s.entrants[ea].active and len(s.cup_pool(cup)) == 3,
+          "raising the limit lets the next one in — the same entry they had")
+    never_over(app, cup, "after raising the limit")
+    shutil.rmtree(d)
+
+
+def test_seekers_on_the_list():
+    print("\n[1b: two people looking for a partner are one place, and move up together]")
+    app, d = fresh()
+    s = app.store
+    cup = doubles_night(app, limit=1)
+    pair_in(app, cup, "Anna Alt", "Ben Berg")
+    k1 = hall(app, "", "checkin", {"cup_id": cup, "kind": "seeking", "name": "Cem Cat"})
+    check(k1["checkin"]["waitlist"] == 1, "a lone seeker waits first on the list")
+    p2 = hall(app, "", "checkin", {"cup_id": cup, "kind": "pair", "name": "Eva Ernst", "partner_name": "Finn Fuchs"})
+    check(p2["checkin"]["waitlist"] == 2, "a pair waits behind")
+    app.act("admin", "update_cup", {"id": cup, "max_entrants": 2})
+    st = statuses(app, cup)
+    check(st["Eva Ernst"] == "confirmed" and st["Cem Cat"] == "waitlist",
+          "one place: the pair moves up, the lone seeker can't play alone")
+    check(app.wait_place(s.registrations[w_reg(app, "Cem Cat")]) == 1, "and keeps first place")
+    k2 = hall(app, "", "checkin", {"cup_id": cup, "kind": "seeking", "name": "Dana Dorn"})
+    check(k2["checkin"]["waitlist"] == 2, "a second seeker joins the list")
+    app.act("admin", "update_cup", {"id": cup, "max_entrants": 3})
+    st = statuses(app, cup)
+    check(st["Cem Cat"] == "confirmed" and st["Dana Dorn"] == "confirmed",
+          "one more place: the two seekers move up as one team")
+    e = s.entrants[s.registrations[w_reg(app, "Cem Cat")].entrant_id]
+    check(len(e.player_ids) == 2, "playing together")
+    never_over(app, cup, "seekers")
+    shutil.rmtree(d)
+
+
+def test_hold_time_lapses_no_shows():
+    print("\n[1b: entries from home hold their place until the hold time, then lapse]")
+    app, d = fresh()
+    s = app.store
+    cup = doubles_night(app, limit=2, phase="registration", start=False)
+    a = sign_up(app, cup, "Anna Alt", "Ben Berg")
+    b = sign_up(app, cup, "Cem Cat", "Dana Dorn")
+    s.event["starts_at"] = "2020-01-01T19:00"          # long started
+    app.act("admin", "update_cup", {"id": cup, "hold_min": 0})
+    app.act("admin", "set_phase", {"phase": "doors"})
+    app.act("admin", "start_format", {"id": s.cups[cup].format_id})
+    w = hall(app, "", "checkin", {"cup_id": cup, "kind": "pair", "name": "Eva Ernst", "partner_name": "Finn Fuchs"})
+    check(w["checkin"]["waitlist"] == 1, "held all evening (hold 0): the walk-in waits")
+    hall(app, "", "checkin", {"token": a["token"]})
+    app.act("admin", "update_cup", {"id": cup, "hold_min": 15})
+    app.sweep()
+    st = statuses(app, cup)
+    check(st["Cem Cat"] == "lapsed", "past the hold time, an entry nobody checked in lapses")
+    check(st["Anna Alt"] == "confirmed", "one that checked in is untouched")
+    check(st["Eva Ernst"] == "confirmed", "and the live list's head takes the place")
+    never_over(app, cup, "after the hold time")
+    late = hall(app, "", "checkin", {"token": b["token"]})
+    check(late["checkin"].get("waitlist") == 1 and statuses(app, cup)["Cem Cat"] == "waitlist",
+          "the lapsed team arriving late goes on the live list")
+    w2 = hall(app, "", "checkin", {"cup_id": cup, "kind": "pair", "name": "Gil Gans", "partner_name": "Hana Hahn"})
+    check(w2["checkin"]["waitlist"] == 2, "a later walk-in behind them")
+    shutil.rmtree(d)
+
+
+def test_the_desk_frees_and_overrides():
+    print("\n[1b: the desk frees no-shows' places, and can take somebody in over the limit]")
+    app, d = fresh()
+    s = app.store
+    cup = doubles_night(app, limit=1, phase="registration", start=False, starts_at="")
+    a = sign_up(app, cup, "Anna Alt", "Ben Berg")
+    app.act("admin", "set_phase", {"phase": "doors"})
+    w = hall(app, "", "checkin", {"cup_id": cup, "kind": "pair", "name": "Eva Ernst", "partner_name": "Finn Fuchs"})
+    check(w["checkin"]["waitlist"] == 1, "no start time: nothing lapses on its own")
+    out = app.act("door", "release_no_shows", {"cup_id": cup})
+    st = statuses(app, cup)
+    check(out["lapsed"] == 1 and st["Anna Alt"] == "lapsed" and st["Eva Ernst"] == "confirmed",
+          "Nicht Erschienene freigeben: the no-show lapses and the list moves up")
+    check(raises(lambda: app.act("door", "admit", {"cup_id": cup, "kind": "pair",
+                                                     "name": "Gil Gans", "partner_name": "Hana Hahn"})),
+          "a walk-in at the desk to a full cup is refused without a word from the desk")
+    out = app.act("door", "admit", {"cup_id": cup, "kind": "pair", "name": "Gil Gans",
+                                    "partner_name": "Hana Hahn", "force": True})
+    check(out.get("entrant_id") and len(s.cup_pool(cup)) == 2, "Trotzdem rein takes them in over the limit")
+    out = app.act("door", "add_registration", {"cup_id": cup, "name": "Ida Igel", "waitlist": True})
+    check(s.registrations[out["registration_id"]].status == "waitlist",
+          "the desk can put somebody on the live list instead")
+    shutil.rmtree(d)
+
+
+def test_replay_reproduces_the_lists():
+    print("\n[1b: a replay of the log reproduces every list and every move up]")
+    app, d = fresh()
+    s = app.store
+    cup = doubles_night(app, limit=1)
+    ka, ea, _ = pair_in(app, cup, "Anna Alt", "Ben Berg")
+    for n in ("Cem Cat", "Eva Ernst", "Gil Gans"):
+        hall(app, "", "checkin", {"cup_id": cup, "kind": "seeking", "name": n})
+    hall(app, "", "checkin", {"cup_id": cup, "kind": "pair", "name": "Ida Igel", "partner_name": "Jan Jung"})
+    hall(app, ka, "leave", {"eid": ea, "on": 1})
+    before = {r.id: (r.status, r.wait_seq, r.matched_with, r.entrant_id) for r in s.registrations.values()}
+    pool = list(s.cup_pool(cup))
+    s.replay()
+    after = {r.id: (r.status, r.wait_seq, r.matched_with, r.entrant_id) for r in s.registrations.values()}
+    check(before == after and pool == s.cup_pool(cup), "the same lists, places and pool after a replay")
+    shutil.rmtree(d)
+
+
+def _sub():
+    import os
+    from tt import webpush as wp
+    d, pub = wp.new_key()
+    return {"endpoint": "https://fcm.googleapis.com/fcm/send/" + wp.b64u(os.urandom(9)),
+            "keys": {"p256dh": wp.b64u(pub), "auth": wp.b64u(os.urandom(16))}}
+
+
+def test_moving_up_is_called():
+    print("\n[1b: moving up off the live list reaches the lock screen, once]")
+    from tt.push import Push
+    from tt import notify
+    app, d = fresh()
+    s = app.store
+    got = []
+    app.push = Push(app, d, sender=lambda sub, payload, *a, **kw: got.append(payload) or 201)
+    cup = doubles_night(app, limit=1)
+    ka, ea, _ = pair_in(app, cup, "Anna Alt", "Ben Berg")
+    w = hall(app, "", "checkin", {"cup_id": cup, "kind": "pair", "name": "Eva Ernst", "partner_name": "Finn Fuchs"})
+    hall(app, w["key"], "push_subscribe", {"sub": _sub(), "lang": "de"})
+    app.push.pump()
+    check(not any(p["title"].startswith("Ihr seid drin") for p in got), "nothing while they wait")
+    hall(app, ka, "leave", {"eid": ea, "on": 1})
+    app.push.pump()
+    app.push.pump()
+    ins = [p for p in got if p["title"].startswith("Ihr seid drin")]
+    check(len(ins) == 1 and "Doppel" in ins[0]["title"],
+          "a waiting phone that turned calls on hears it is in, once")
+    # Telegram: the same, for an account the door knows
+    eva = s.registrations[w_reg(app, "Eva Ernst")]
+    s.append("person_link", {"id": eva.person_id, "tg_id": 4242, "tg_name": "eva"})
+    msgs = [n for n in notify.plan(app, {4242}, s.clock()) if n["key"].startswith("up:")]
+    check(len(msgs) == 1 and "Ihr seid drin" in msgs[0]["params"]["text"],
+          "and a linked Telegram account gets it as a message")
+    shutil.rmtree(d)
+
+
 def run():
     test_one_phone_per_team()
     test_the_cup_poster()
     test_silence_default_in_the_wizard()
+    test_the_two_waiting_lists()
+    test_open_play_moves_the_live_list_all_night()
+    test_seekers_on_the_list()
+    test_hold_time_lapses_no_shows()
+    test_the_desk_frees_and_overrides()
+    test_replay_reproduces_the_lists()
+    test_moving_up_is_called()
 
 
 if __name__ == "__main__":

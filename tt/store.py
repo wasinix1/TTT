@@ -436,7 +436,8 @@ class Store:
 
     CUP_FIELDS = ("name", "blurb", "entry", "registration", "format_id", "max_entrants")
     # what players may do for themselves: None means "as the default"
-    CUP_RULES = ("self_checkin", "player_scores", "score_auto_min", "void_after_min")
+    CUP_RULES = ("self_checkin", "player_scores", "score_auto_min", "void_after_min",
+                 "hold_min")
 
     def _ev_cup_add(self, p, seq):
         c = Cup(id=p["id"], name=p.get("name") or "Cup")
@@ -571,7 +572,12 @@ class Store:
     REG_FIELDS = ("cup_id", "kind", "name", "strength", "partner_name",
                   "partner_strength", "team_name", "note", "status", "entrant_id",
                   "matched_with", "distinct", "tg_id", "person_id", "token", "rsvp",
-                  "holder", "partner_token", "partner_tg_id", "partner_holder")
+                  "holder", "partner_token", "partner_tg_id", "partner_holder",
+                  "present", "partner_person_id", "rejoin", "desk")
+
+    # the two waiting lists, and what is not a place either way
+    LISTS = ("prewait", "waitlist")
+    GONE = ("dropped", "duplicate", "cancelled", "lapsed")
 
     def _ev_registration_add(self, p, seq):
         r = Registration(id=p["id"], cup_id=p.get("cup_id", ""),
@@ -579,6 +585,7 @@ class Store:
         for k in self.REG_FIELDS:
             if k in p and k != "cup_id":
                 setattr(r, k, p[k])
+        r.wait_seq = seq
         self.registrations[r.id] = r
         if r.id not in self.registration_order:
             self.registration_order.append(r.id)
@@ -590,7 +597,11 @@ class Store:
         for k in self.REG_FIELDS:
             if k in p:
                 setattr(r, k, p[k])
-        if r.status in ("dropped", "duplicate", "cancelled") and r.matched_with:
+        if p.get("requeue"):
+            r.wait_seq = seq              # to the back of the list it is on
+        if p.get("promoted"):
+            r.promoted_ts = self._now
+        if r.status in self.GONE + self.LISTS and r.matched_with:
             # the one who was matched with them is looking again
             mate = self.registrations.get(r.matched_with)
             if mate and mate.matched_with == r.id:
@@ -1081,6 +1092,30 @@ class Store:
         return [r for r in (self.registrations[i] for i in self.registration_order
                             if i in self.registrations)
                 if r.cup_id == cup_id and (status is None or r.status == status)]
+
+    def waiting_list(self, cup_id, status):
+        """One of a cup's waiting lists, in its order: who was put at the
+        back of it first comes first (Registration.wait_seq)."""
+        return sorted(self.regs_for_cup(cup_id, status), key=lambda r: r.wait_seq)
+
+    def live_list_open(self):
+        """Which list is moving: the pre list before the doors, the live one
+        (people in the hall) once they are open."""
+        return "waitlist" if self.shows_console() else "prewait"
+
+    HOLD_MIN = 15
+
+    def hold_ts(self, cup):
+        """When entries made ahead stop holding their place in this cup, or
+        None: no limit to free places under, no start time to count from,
+        or held all evening."""
+        if not cup or not cup.max_entrants:
+            return None
+        start = self.starts_at_ts()
+        if start is None:
+            return None
+        n = self.HOLD_MIN if cup.hold_min is None else int(cup.hold_min or 0)
+        return start + n * 60 if n > 0 else None
 
     def cup_taken(self, cup_id, plus_seeker=False):
         """How many places in a cup are spoken for: everyone in its pool and
