@@ -362,6 +362,26 @@ out every round and the median stops moving — is counted its own way. It stops
 with matches still live on the tables, because a console with three matches
 running is the thing being looked at.
 
+### Live sim — a sandbox played for real
+
+**Setup → More → Live sim** is the other half: nobody made up and nothing
+played for you. A training night, or open play tried out on the club before
+it goes near an event. Start it empty (or with tonight's cups and tables and
+nobody in them), open its console, set up a cup, switch on self check-in, and
+people join from their phones and play real matches on real tables.
+
+It has **links of its own** — admin, referee, door, phone page and wall, all
+carrying `?sim=live` and its own keys. Its keys are nobody on the night and
+the night's keys are nobody in it, so a referee link handed round at training
+cannot touch tonight's registrations, roster, directory or results, and the
+other way round. A phone that picks a name in there keeps it apart from the
+name it uses on the night.
+
+Unlike the preview sim it lasts: it lives in `data/live-sim/`, survives a
+restart or an update, and the sweeper looks after it like the real event (an
+unentered open-play match dropped, an unanswered score settled). Stopping it
+deletes it and its links stop working. Telegram and pushes never run in it.
+
 ## Layout
 
 ```

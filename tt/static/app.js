@@ -11,12 +11,18 @@ const TOKEN = (() => {
    store it talks to is decided per request rather than being a mode the tab
    is left in: there is no state to go stale and no way to end up entering a
    real result into a simulated evening or the other way round. */
-const SIM = new URLSearchParams(location.search).get('sim') === '1';
+/* Two of them: `sim=1` is the preview — a made-up field, played for you —
+   and `sim=live` is the live sim, an empty sandbox on its own keys that real
+   people play by hand (training, trying a format out). Same flag, same rule:
+   it rides on every request. */
+const SIMV = (v => v === '1' || v === 'live' ? v : '')(new URLSearchParams(location.search).get('sim'));
+const SIM = !!SIMV;
+const LIVESIM = SIMV === 'live';
 /* A past event, opened read-only from More → Past events. Same idea as the
    sandbox: the target rides on every request, and the server refuses writes
    to it, so the read-only-ness does not depend on this file hiding buttons. */
 const PAST = new URLSearchParams(location.search).get('past') || '';
-const simq = sep => (SIM ? sep + 'sim=1' : PAST ? sep + 'past=' + encodeURIComponent(PAST) : '');
+const simq = sep => (SIM ? sep + 'sim=' + SIMV : PAST ? sep + 'past=' + encodeURIComponent(PAST) : '');
 
 // Strength is parked: hidden everywhere, still stored and still used by the
 // matchmaker at its default. Flip to bring the inputs back.
@@ -43,7 +49,7 @@ let recentQuery = '';      // Results panel: name filter
 // server, so admin and every spectator can each pick their own
 // the sim keeps its own, so switching cups in the sandbox does not move the
 // real console's tab out from under whoever is running the night
-const CUP_KEY = SIM ? 'tt_cup_sim' : PAST ? 'tt_cup_past' : 'tt_cup';
+const CUP_KEY = LIVESIM ? 'tt_cup_livesim' : SIM ? 'tt_cup_sim' : PAST ? 'tt_cup_past' : 'tt_cup';
 let selectedCup = localStorage.getItem(CUP_KEY) || '';
 function setCup(id) {
   selectedCup = id || '';
@@ -130,6 +136,7 @@ function simGone() {
   const b = $('sim-bar');
   if (b) { b.hidden = false; b.className = 'sim-bar over'; b.textContent = PAST
     ? 'This past event is no longer available (rewound, or the link is not an admin one). Close the tab.'
+    : LIVESIM ? 'This live sim has been stopped, or the link is not one of its own. Close the tab.'
     : 'This sim has been stopped from the real console. Close the tab.'; }
   if (stream) { stream.close(); stream = null; }
   ticks.forEach(clearInterval);
@@ -212,7 +219,7 @@ function setMode(m, quiet) {
 function openDesk() {
   const box = $('door');
   if (box.firstElementChild) return;
-  const src = location.pathname.replace(/\/$/, '') + '/desk?embed=1' + (SIM ? '&sim=1' : '');
+  const src = location.pathname.replace(/\/$/, '') + '/desk?embed=1' + (SIM ? '&sim=' + SIMV : '');
   box.innerHTML = `<iframe id="desk-frame" title="Registration desk" src="${esc(src)}"></iframe>`;
 }
 
@@ -2478,7 +2485,7 @@ function tabDoor() {
   const pending = regs.filter(r => r.status === 'pending').length;
   const here = S.entrants.filter(e => e.status !== 'withdrawn').length;
   const playing = S.entrants.filter(e => e.status === 'playing').length;
-  const door = location.origin + '/d/' + (S.keys.door || '');
+  const door = location.origin + '/d/' + (S.keys.door || '') + simq('?');
   return `<div class="doorbox">
       <div class="dcount">${[[pending, 'Still expected'], [here, 'Here'], [playing, 'Playing']].map(([n, l]) =>
         `<div><b>${n}</b><span class="micro">${l}</span></div>`).join('')}</div>
@@ -2734,22 +2741,25 @@ function renderTeamModal() {
 
 function tabLinks() {
   const base = location.origin;
+  // inside a sandbox the keys are the sandbox's, and a link without the
+  // flag would open the real event with a key it does not know
+  const t = SIM ? '?sim=' + SIMV : '';
   return `<div class="form">
     ${sec('Who gets which link')}
     <div class="rows">
       <div class="hrow" style="--cols:170px 1fr"><span>Role</span><span>URL</span></div>
       <div class="drow" style="--cols:170px 1fr"><span>Everyone, read only</span>
-        <span class="key">${base}/</span></div>
+        <span class="key">${base}/${t}</span></div>
       <div class="drow" style="--cols:170px 1fr"><span>Referees — can score</span>
-        <span class="key">${base}/r/${esc(S.keys.referee || '')}</span></div>
+        <span class="key">${base}/r/${esc(S.keys.referee || '')}${t}</span></div>
       <div class="drow" style="--cols:170px 1fr"><span>Door — the registration desk</span>
-        <span class="key">${base}/d/${esc(S.keys.door || '')}</span></div>
+        <span class="key">${base}/d/${esc(S.keys.door || '')}${t}</span></div>
       <div class="drow" style="--cols:170px 1fr"><span>The desk, as admin</span>
-        <span class="key">${base}/a/${esc(S.keys.admin || '')}/desk</span></div>
+        <span class="key">${base}/a/${esc(S.keys.admin || '')}/desk${t}</span></div>
       <div class="drow" style="--cols:170px 1fr"><span>Admin — this page</span>
-        <span class="key">${base}/a/${esc(S.keys.admin || '')}</span></div>
+        <span class="key">${base}/a/${esc(S.keys.admin || '')}${t}</span></div>
       <div class="drow" style="--cols:170px 1fr"><span>Wall display</span>
-        <span class="key">${base}/board</span></div>
+        <span class="key">${base}/board${t}</span></div>
     </div>
     ${why('No accounts, no logins. Keep the referee link to the people running tables — ' +
           'anyone who has it can enter results. The door link is for whoever lets people in: ' +
@@ -2779,11 +2789,12 @@ function tabLinks() {
     ${sec('Players on their own')}
     ${selfRun() ? `<p class="sub">On for ${esc(S.cups.filter(c => cupRule(c, 'self_checkin') || cupRule(c, 'player_scores')).map(c => c.name).join(', '))}.</p>
     <div class="inline">
+      ${SIM ? `<span class="key">${base}/${t}</span>` : `
       <a href="/print?mode=checkin&token=${encodeURIComponent(S.keys.admin || '')}&base=${encodeURIComponent(base + '/')}" target="_blank"
         ><button>Poster for the hall</button></a>
       ${S.cups.filter(c => cupRule(c, 'self_checkin')).map(c => `<a href="/print?mode=checkin&cup=${encodeURIComponent(c.id)}&token=${encodeURIComponent(S.keys.admin || '')}&base=${encodeURIComponent(base + '/')}" target="_blank"
         ><button>Poster: ${esc(c.name)}</button></a>`).join('')}
-      <span class="key">${base}/checkin?v=${esc(S.checkin_code || '')}</span>
+      <span class="key">${base}/checkin?v=${esc(S.checkin_code || '')}</span>`}
     </div>` : `<p class="sub">Off for every cup. Switch it on per cup under Event → Players on their own.</p>`}
     ${why('Once the doors open, scanning the poster opens the phone page with tonight’s code. ' +
           'Where a cup allows it, players check themselves in — one tap for an entry made on ' +
@@ -3146,7 +3157,72 @@ function simBlock() {
       'stop: three leaves a group stage part-played and a bracket at the semis, with ' +
       'matches still live on the tables, which is where the screens are worth looking at.',
       'It stops at the first restart either way — the sandbox lives in a temp file that ' +
-      'is never written to the data directory.')}`;
+      'is never written to the data directory.')}
+    ${liveSimBlock()}`;
+}
+
+/* ------------------------------------------------------------- live sim
+
+   The other sandbox: nobody made up and nothing played for you. A training
+   night, or open play tried out on the club before it goes near an event —
+   its own cups, its own people, its own results, on links of its own that
+   cannot open tonight, and tonight's cannot open it (tt/simulate.py). */
+
+const liveLinks = k => {
+  const o = location.origin, t = '?sim=live';
+  return [
+    ['Admin — its own console', `${o}/a/${k.admin}${t}`, 'ls-admin'],
+    ['Referees — can score', `${o}/r/${k.referee}${t}`, 'ls-ref'],
+    ['Door — its desk', `${o}/d/${k.door}${t}`, 'ls-door'],
+    ['Players — the phone page', `${o}/${t}`, 'ls-phone'],
+    ['Wall display', `${o}/board${t}`, 'ls-board'],
+  ];
+};
+
+function liveLinkRows(k) {
+  return `<div class="rows">${liveLinks(k).map(([label, url, id]) => `
+    <div class="drow" style="--cols:190px 1fr auto"><span>${esc(label)}</span>
+      <span class="key">${esc(url)}</span>
+      <span class="acts"><a href="${esc(url)}" target="_blank"><button class="ghost tiny">Open ↗</button></a>
+        <button class="ghost tiny" data-act="ls-qr" data-n="${id}">${form.ls_qr === id ? 'Hide code' : 'QR'}</button></span>
+    </div>
+    ${form.ls_qr === id ? `<div class="qr"><img src="/api/qr.svg?u=${encodeURIComponent(url)}" alt="QR code"
+      onerror="this.parentNode.hidden=true"></div>` : ''}`).join('')}</div>`;
+}
+
+function liveSimBlock() {
+  const sim = S.sim || {};
+  const ls = sim.live || {};
+  if (sim.is_sim) {
+    // inside the live sim: its own links, to hand out from here
+    return ls.keys ? `${sec('Live sim links')}
+      <p class="sub">This is the live sim. These are its links — they open this sandbox and
+        nothing else. Tonight's links do not open it.</p>
+      ${liveLinkRows(ls.keys)}` : '';
+  }
+  const copyable = S.cups.length || S.formats.length;
+  return `${sec('Live sim')}
+    <p class="sub">A sandbox you run by hand with real people — training, or trying a format out.
+      Nobody is made up and nothing is played for you: set up a cup in it, people join from
+      their phones or its desk, and real results go in. It has its own links, its own
+      roster and its own results; nothing in it touches tonight's event, registrations
+      or players.</p>
+    ${ls.running ? `
+      <p class="sub">Running — <b>${esc(ls.name || '')}</b>, ${ls.entrants} in, ${ls.played} played,
+        ${ls.live} on a table, started ${ago(ls.built_ts)}.</p>
+      ${liveLinkRows(ls.keys || {})}
+      <div class="inline"><button class="ghost" data-act="ls-stop">Stop and throw it away</button></div>` : `
+      <div class="inline">
+        <button data-act="ls-start" data-n="">Start empty</button>
+        ${copyable ? `<button class="ghost" data-act="ls-start" data-n="copy">Start with tonight's cups</button>` : ''}
+      </div>`}
+    ${why('Empty is for training: open its console, add a cup with open play under Setup, ' +
+          'switch on self check-in for it, and put the phone-page QR on the wall. ' +
+          '“Tonight\u2019s cups” copies the cups, draws and tables as they are set up now, with ' +
+          'nobody in them, for a dry run of the real format.',
+          'Unlike the sim above, it survives a restart or an update — it lives in the data ' +
+          'directory until you stop it. Stopping it deletes it, and its links stop working. ' +
+          'Telegram and pushes never run in it.')}`;
 }
 
 /* Rough age of something, for the one place that needs it. */
@@ -3881,6 +3957,20 @@ document.addEventListener('click', async e => {
   if (a === 'sim-board') { window.open('/board?sim=1', 'tt-sim-board'); return; }
   if (a === 'sim-phone') { window.open('/?sim=1', 'tt-sim-phone', 'popup,width=400,height=820'); return; }
   if (a === 'sim-qr') { form.sim_qr = !form.sim_qr; renderSheet(); return; }
+  if (a === 'ls-qr') { form.ls_qr = form.ls_qr === b.dataset.n ? '' : b.dataset.n; renderSheet(); return; }
+  if (a === 'ls-start') {
+    // opened on the click, as with sim-run: after the await it is a pop-up
+    const w = window.open('', 'tt-live-sim');
+    const out = await api('live_sim_start', { copy: b.dataset.n === 'copy' });
+    const k = out && out.sim && out.sim.live && out.sim.live.keys;
+    if (k && w) w.location = liveLinks(k)[0][1];
+    else if (w) w.close();
+    return;
+  }
+  if (a === 'ls-stop') {
+    if (!confirm('Stop the live sim and delete it? Its results and people are gone, and every link to it stops working.')) return;
+    return void api('live_sim_stop', {});
+  }
   if (a === 'tg-connect') {
     if (!(form.tg_token || '').trim()) return toast('Paste the token from @BotFather first');
     form.tg_busy = true; renderSheet();
@@ -4013,10 +4103,12 @@ if (PAST) {
 if (SIM) {
   const b = $('sim-bar');
   document.body.classList.add('sim');
-  if (b) { b.hidden = false; b.textContent =
-    'Sandbox — a simulated copy of the event. Nothing here is real, and ' +
-    'nothing you do here reaches the night.'; }
-  document.title = 'SIM · ' + document.title;
+  if (b) { b.hidden = false; b.textContent = LIVESIM
+    ? 'Live sim — a sandbox on its own links. Play it for real; nothing you do here ' +
+      'reaches tonight\u2019s event, its registrations or its players.'
+    : 'Sandbox — a simulated copy of the event. Nothing here is real, and ' +
+      'nothing you do here reaches the night.'; }
+  document.title = (LIVESIM ? 'LIVE SIM · ' : 'SIM · ') + document.title;
 }
 
 poll(true);
