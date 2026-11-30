@@ -180,7 +180,7 @@ button: *Solange: Open play mitspielen?* It reuses "join a second cup"
 *Fordern* here means **a challenge in open play**: "we want to play *them*
 next". A ladder format (*Forderungsrangliste*) is out of scope for now.
 
-### Shared core: the challenge
+### The challenge
 
 The challenge is a log event, like everything else:
 
