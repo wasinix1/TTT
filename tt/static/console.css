@@ -877,3 +877,5 @@ details.fold .in{padding:4px 0 24px}
 #challenges .chq b{color:var(--ink)}
 #challenges .chpick{display:flex;flex-wrap:wrap;gap:8px}
 #challenges .list + .chq{margin-top:18px}
+@media (max-width:640px){#challenges .list .r{grid-template-columns:30px minmax(0,1fr)}
+  #challenges .list .r .tail{grid-column:2;justify-content:flex-start}}
