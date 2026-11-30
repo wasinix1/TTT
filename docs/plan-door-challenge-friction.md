@@ -71,48 +71,72 @@ query parameter.
   *Doppel: 14 von 16 · Warteliste 2*. This is the part of the poster that
   can't be printed.
 
-**1b. The waiting list.** This is the real work, and it all follows existing
-patterns.
+**1b. The waiting list: two lists, one rule.** This is the real work, and it
+all follows existing patterns.
 
-*Model.* `Registration.status` gains `waitlist`. `cup_taken` already counts
-only `pending` and the pool, so a waitlisted entry holds no place by
-construction. Its order is `created_seq`.
+The rule: **nobody gets into the event queue without being in the hall.**
+That splits the waiting list in two.
 
-*Writing.* Every place that currently raises "full" writes a `waitlist`
-registration instead:
+| | pre waiting list | live waiting list |
+|---|---|---|
+| status | `prewait` | `waitlist` |
+| who writes it | the public sign-up, while the cup is full | a phone holding tonight's venue code, or the desk |
+| where they are | anywhere | in the hall, by construction |
+| holds a place | no | no |
+| can move up into | a **pending registration** (still has to check in), before doors only | the **event queue** directly (`op_admit`) |
 
-- `_take_registration` (the public sign-up)
-- `_walk_in` (the phone in the hall)
-- the desk's walk-in
+- **Pre waiting list.** The public sign-up for a full cup writes a `prewait`
+  entry instead of refusing. Before doors, a place that frees up (a drop, a
+  raised limit) moves the head of this list up to an ordinary *pending*
+  registration. That is still only an intent: it holds a place and must
+  check in at the hall like everyone else, and `hold_until` (below) lapses it
+  if it doesn't. Once doors open, the pre list **never moves up on its own**.
+- **Live waiting list.** Only a phone with the venue code or the desk can
+  join it. That covers somebody scanning the poster when the cup is full,
+  and somebody on the pre list arriving. A pre-list entry that checks in
+  becomes a live entry and **keeps its original place in line**, so signing
+  up early still counts, but only once you are there. A walk-in joins
+  behind them.
+- **Moving up during doors and live** comes only from the live list, and goes
+  straight through `op_admit`: an entrant at once, in the queue at the next
+  tick.
 
-The desk keeps an explicit *Trotzdem rein* that overrides the limit.
+*Model.* `Registration.status` gains `prewait` and `waitlist`. `cup_taken`
+counts only `pending` and the pool, so neither list holds a place by
+construction. Order is `created_seq`, and a pre entry that checks in keeps
+its seq.
 
-*Promotion.* This is derived, like the queue, and runs on every tick next to
-`dispatch.sync_pools`. While `cup_has_room(cup)` holds, the head of the list
-moves up. Promotion writes a normal `registration_update` event, so undo and
-the Log keep working.
+*Writing.* Every place that currently raises "full" writes to a list
+instead:
 
-- **During doors and live, only people in the hall move up.** A waitlist
-  entry made from a phone holding tonight's code carries `present: true`. A
-  present entry is promoted straight through `op_admit`, so it becomes an
-  entrant at once. Nobody at home takes a place from somebody standing in
-  the hall.
-- **Before doors**, promotion goes by order and produces an ordinary pending
-  entry.
-- Two seekers on the list together are one place and move up together, the
-  same rule `cup_taken` already uses.
+- `_take_registration` (the public sign-up): `prewait`
+- `_walk_in` and `op_checkin` (the phone in the hall): `waitlist`
+- the desk's walk-in: `waitlist`, with an explicit *Trotzdem rein* that
+  overrides the limit
+
+*Moving up.* Derived, like the queue, on every tick next to
+`dispatch.sync_pools`. While `cup_has_room(cup)` holds, the head of the right
+list for the phase moves up. It writes a normal `registration_update`, so
+undo and the Log keep working. Two seekers on a list together are one place
+and move up together, the same rule `cup_taken` already uses.
+
+*Open play specifically* (the doubles cup's format for now) takes people all
+night, so places also free up mid-evening: a team going home moves the head
+of the live list straight onto the wall.
 
 *Freeing places held by no-shows.* A pending registration holds its place
-until the cup's new **`hold_until`**. The default is the draw's start time
-minus 10 minutes. The desk also gets a button: *Nicht Erschienene freigeben*.
+until the cup's new **`hold_until`**. The default is the event's start time
+plus 15 minutes, since open play has no draw start to anchor it. The desk also gets a button: *Nicht Erschienene freigeben*.
 At that moment, still-pending entries become `lapsed`, which counts as no
 place, and the waiting list moves up. This one setting is what makes the list
 useful on the night.
 
 *What people see.*
 
-- Phone hero: **Warteliste · 2.** with the line *Wir rufen euch, sobald ein
-  Platz frei wird.*
+- Phone hero, live list: **Warteliste · 2.** with the line *Wir rufen euch,
+  sobald ein Platz frei wird.*
+- Site, pre list: *Ihr steht auf der Warteliste (Platz 3). Kommt trotzdem
+  vorbei — wer da ist, rückt nach.*
 - On promotion: a push or Telegram message, *Ihr seid drin — Doppel startet
   19:30*. This uses the planned-call pattern in `push.py` and `notify.py`, so
   it is sent once.
@@ -136,9 +160,13 @@ button: *Solange: Open play mitspielen?* It reuses "join a second cup"
 
 **Tests (`sim.py`):**
 
-- A full cup puts the next entry on the list.
-- A drop promotes the head of the list.
-- A present entry is promoted ahead of one at home.
+- A full cup puts a public sign-up on the pre list and a hall check-in on
+  the live list.
+- Before doors, a drop moves the pre list's head up to pending.
+- After doors open, the pre list never moves up, and nothing reaches the
+  queue without the venue code or the desk.
+- A pre entry that checks in keeps its place ahead of a later walk-in.
+- In open play, a team going home moves up the live list's head.
 - Seekers on the list pair up.
 - Raising `max_entrants` promotes.
 - `hold_until` lapses no-shows and promotes in order.
@@ -149,9 +177,8 @@ button: *Solange: Open play mitspielen?* It reuses "join a second cup"
 
 ## 2. Fordern: a challenge mechanism
 
-*Fordern* can mean two different things in a table tennis club. The shared
-core comes first, then the two shapes. **Shape A first**, because it sits on
-open play's existing queue. Shape B is a new format.
+*Fordern* here means **a challenge in open play**: "we want to play *them*
+next". A ladder format (*Forderungsrangliste*) is out of scope for now.
 
 ### Shared core: the challenge
 
@@ -169,9 +196,7 @@ Limits:
   nobody is ambushed.
 - A cup setting can make challenges *always accepted*, for a friendly night.
 
-### Shape A: challenges in open play
-
-"I want to play *them* next."
+### In open play
 
 *Pairing* (`OpenPlay.propose`, before `anchor_pair`): an accepted challenge
 **fixes the opponent, never the place in the queue**. When either side
@@ -198,26 +223,6 @@ becomes the anchor and the other is free, that pair is seated.
 - An expired challenge has no effect.
 - Starvation bounds still hold.
 
-### Shape B: a challenge ladder (*Forderungsrangliste*) as a format
-
-This is a fifth `KINDS` entry, `ladder`, and needs only `propose`,
-`on_result` and `standings`.
-
-- **Start order:** check-in order, or random. Never strength.
-- **Standings** are the ladder itself.
-- **`on_result`:** if the challenger wins, they take the defender's rung and
-  everyone in between moves down one.
-- **`propose` runs itself:** a free table takes the oldest accepted
-  challenge. If there isn't one, it makes an **automatic challenge**: the
-  longest waiter against the nearest free entrant 1 to `reach` (default 3)
-  rungs above. A ladder night needs no taps at all, and choosing whom to
-  challenge is an optional extra.
-- **Later, if wanted:** the directory (`Person`) could carry a club ladder
-  from one event to the next. Not in the first cut.
-
-**Open question for you:** did you mean A (open play, "we want them next"),
-B (a ladder night), or both? A takes about a third of the work of B.
-
 ---
 
 ## 3. Less phone per team
@@ -231,7 +236,7 @@ Ordered by how much phone time each step saves for the work it takes.
   nobody has to answer it.
 - Corrections keep needing both sides, as now.
 
-**3.2 One-tap result.** Effort: M.
+**3.2 One-tap result.** Effort: M. Agreed for the doubles cup.
 
 - Scoring gains `detail: "sets" | "points"`. With `sets`, the pad's first
   and only screen is the possible results, from the reporter's side: **2:0 ·
@@ -293,16 +298,17 @@ the `telegram.py` pad, the console pad (it keeps points as an option).
 | 0 | 3.1 silence = yes, 1a doubles poster + cup preselect, 3.5 audit | small, and they help at the next event |
 | 1 | 1b waiting list + `hold_until` | the doubles night needs it, and it touches the most code, so it goes in before anything builds on it |
 | 2 | 3.2 one-tap result, 3.3 lock screen, 3.6 tap ledger | the biggest cut in phone time per match |
-| 3 | 2 challenge, shape A | builds on the queue and on 3.3's push actions |
-| 4 | 3.4 table stickers, 2 shape B ladder | worth it once the rest is proven on a real night |
+| 3 | 2 challenge in open play | builds on the queue and on 3.3's push actions |
+| 4 | 3.4 table stickers | worth it once the rest is proven on a real night |
 
-## Open decisions
+## Decisions
 
-1. **Fordern:** A, B or both? (Section 2.)
-2. **Waiting list:** promote only people in the hall once doors are open? This
-   is recommended, and is what the plan assumes.
-3. **Doubles cup:** is it a draw (groups or knockout) or open play pairs? A
-   draw needs `hold_until`. Open play takes people all night, so its waiting
-   list only matters while it is capped.
-4. **Sets only:** acceptable for the doubles cup's standings, if set
-   difference replaces point difference as the tiebreak?
+1. **Fordern** is a challenge in open play. No ladder format for now.
+2. **Waiting list:** two lists. The pre list (from home) only ever moves up
+   to *pending* and never into the event queue. The live list is only for
+   phones holding the venue code and the desk, and it is the only way into
+   the queue once doors are open.
+3. **Formats:** every format change for now is in open play. The doubles cup
+   runs as open play pairs.
+4. **Sets only:** yes for the doubles cup. Set difference replaces point
+   difference as the tiebreak.
