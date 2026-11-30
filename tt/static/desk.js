@@ -16,7 +16,7 @@ const TOKEN = PATH[2] || '';
 const CONSOLE = PATH[1] === 'a' ? { href: `/a/${TOKEN}`, label: 'Console ↗' }
   : { href: '/', label: 'Live view ↗' };
 // the sandbox tab is the same desk pointed at a throwaway event
-const SIMQ = new URLSearchParams(location.search).get('sim') === '1' ? '?sim=1' : '';
+const SIMQ = (v => v ? '?sim=' + v : '')((v => v === '1' || v === 'live' ? v : '')(new URLSearchParams(location.search).get('sim')));
 // framed inside the console's Door mode: no header of its own
 const EMBED = new URLSearchParams(location.search).get('embed') === '1';
 if (EMBED) document.documentElement.classList.add('embed');
