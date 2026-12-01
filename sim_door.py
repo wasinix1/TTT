@@ -907,6 +907,11 @@ def test_a_table_goes_after_its_match():
     st = app.state("admin")
     check(next(t for t in st["board"][0]["playing"] if t["table"] == 2)["last"],
           "the wall knows it is the last match there")
+    check(next(t for t in st["tables"] if t["number"] == 2)["closing"],
+          "the console knows the table goes after it")
+    app.act("admin", "set_table", {"number": 2, "paused": False})
+    check(not s.tables[2].closing and not s.tables[2].paused, "Resume keeps the table after all")
+    app.act("admin", "remove_table", {"number": 2})
     finish(app, m)
     check(2 not in s.tables, "and once it is over the table is gone")
     check(all(x.table != 2 for x in s.matches.values() if x.status == "live"), "nobody is seated at it again")

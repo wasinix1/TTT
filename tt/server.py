@@ -605,7 +605,7 @@ class App:
             for n, t in sorted(s.tables.items()):
                 m = s.matches.get(t.match_id) if t.match_id else None
                 tables.append({
-                    "number": n, "name": t.name, "paused": t.paused,
+                    "number": n, "name": t.name, "paused": t.paused, "closing": t.closing,
                     "cup_id": s.cup_of_table(t),
                     "match": self.match_dto(m) if m else None,
                     "report": self.table_report(m),

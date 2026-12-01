@@ -97,7 +97,7 @@ function render(S) {
       && Date.now() / 1000 - m.started_ts > b.overdue_after;
     const cols = colsFor(b.playing.length, shared);
     const now = b.playing.map(m => `<div class="now"><div class="s">
-      <div class="t">${late(m) ? 'Ergebnis eintragen!' : m.last ? 'Letztes Spiel an diesem Tisch' : m.challenge ? 'Forderung' : shared ? '' : 'Jetzt'}</div>
+      <div class="t">${late(m) ? 'Ergebnis eintragen!' : m.last ? 'Letztes Spiel hier' : m.challenge ? 'Forderung' : shared ? '' : 'Jetzt'}</div>
       <div class="p"><span>${esc(nm(m.a))}</span><span>${esc(nm(m.b))}</span></div></div>
       <div class="no" aria-label="Tisch ${m.table}">${m.table}</div></div>`).join('')
       || `<div class="now idle"><div class="t">&nbsp;</div><div class="p">Noch kein Spiel</div></div>`;

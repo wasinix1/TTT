@@ -517,7 +517,7 @@ function draftOf(m) {
    the painted tiles (same ids, same drafts), so nothing else changes. */
 const isRef = () => !!S && S.role === 'referee' && !PAST;
 // a paused (or removed) table finishes the match on it, then takes no other
-const lastNote = t => t.paused ? (t.closing ? 'last match here — then the table goes' : 'last match here — then on break') : '';
+const lastNote = t => t.paused ? (t.closing ? 'last match, then removed' : 'last match, then paused') : '';
 function sheetTile(t) {
   const m = t.match;
   const custom = t.name && !/^Table\s+\d+$/.test(t.name) ? t.name : '';
@@ -631,7 +631,7 @@ function tile(t) {
   const m = t.match;
   const custom = t.name && !/^Table\s+\d+$/.test(t.name) ? t.name : '';
   const net = `<div class="net"><span class="no">${t.number}</span></div>`;
-  const pause = isAdmin() ? `<button class="link" data-act="pause" data-t="${t.number}">${t.paused ? 'Resume' : 'Pause'}</button>` : '';
+  const pause = isAdmin() ? `<button class="link" data-act="pause" data-t="${t.number}">${t.closing ? 'Keep the table' : t.paused ? 'Resume' : 'Pause'}</button>` : '';
   const off = (top, bottom) => `<div class="tile"><div class="ptable off">
       <span class="skin"></span>
       <div class="half a"><span class="lab">${top}</span></div>${net}
@@ -649,8 +649,8 @@ function tile(t) {
   const showCup = S.cups.length > 1 && !selectedCup;
   // what is being played: the cup in Everyone, the round in a cup — and,
   // for whoever enters results, since when and the table's own name
-  const top = [showCup ? cupName(m.cup_id) : m.label, sc && m.started_ts ? 'since ' + hhmm(m.started_ts) : '',
-    sc ? custom : '', sc ? lastNote(t) : ''].filter(Boolean).map(esc).join(' · ');
+  const top = [showCup ? cupName(m.cup_id) : m.label, sc && m.started_ts && !t.paused ? 'since ' + hhmm(m.started_ts) : '',
+    sc && !t.paused ? custom : '', sc ? lastNote(t) : ''].filter(Boolean).map(esc).join(' · ');
   const winner = st && st.decided ? (st.wa > st.wb ? 'a' : 'b') : '';
   const cells = side => !sc ? '' : `<div class="cells">${st.d.map(([a, b], i) => {
       const done = a !== '' && b !== '';
@@ -2250,7 +2250,7 @@ function tablesSection() {
         `class="tcup" aria-label="Table ${t.number} goes to"`) : ''}
       <span class="tstate micro">${state}</span>
       <span class="tacts">
-        <button class="link" data-act="pause" data-t="${t.number}">${t.paused ? 'Resume' : 'Pause'}</button>
+        <button class="link" data-act="pause" data-t="${t.number}">${t.closing ? 'Keep the table' : t.paused ? 'Resume' : 'Pause'}</button>
         ${busy && t.closing ? '' : `<button class="link" data-act="rm-table" data-t="${t.number}">${busy ? 'Remove after this match' : 'Remove'}</button>`}
       </span></div>`;
   };

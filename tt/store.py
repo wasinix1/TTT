@@ -432,6 +432,8 @@ class Store:
             t.loan = bool(p["loan"])
         if "closing" in p:
             t.closing = bool(p["closing"])
+        elif p.get("paused") is False:
+            t.closing = False        # Resume: the table stays after all
         self.tables[n] = t
 
     def _ev_table_remove(self, p, seq):
