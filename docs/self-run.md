@@ -306,6 +306,12 @@ on their own), one entry may challenge another to be its next opponent:
 - One challenge per entry at a time, either way round; not the opponent you
   just played. The challenger can call off an open one, either side an
   accepted one. Going home ends it. The wall marks it *fordert* / *Forderung*.
+- Teams who would rather not use their phones can ask the referee: the
+  referee screen (and the admin console, under Up next) has a *Fordern*
+  fold. Tap who challenges, then whom; it goes in accepted, since both are
+  standing there. A challenge asked on a phone and not yet answered can be
+  accepted there for them (*They agree*), and any waiting one called off.
+  The same rules apply: one per team, not the opponent just played.
 
 ## What it does not do
 
