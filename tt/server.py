@@ -986,9 +986,12 @@ class App:
         t = s.tables.get(n)
         m = s.matches.get(t.match_id) if t and t.match_id else None
         if m and m.status == "live":
-            raise ValueError(
-                f"table {n} has a match on it — score it or put it back first")
+            # the match on it finishes first (round 2): the table takes no
+            # new match, and goes the moment this one is over
+            s.append("table_set", {"number": n, "paused": True, "closing": True})
+            return {"closing": True}
         s.append("table_remove", p)
+        return {}
 
     def op_lend_table(self, p):
         """Open a reserved table to any cup for its next match only.
@@ -1400,6 +1403,14 @@ class App:
         m = max(done, key=lambda m: m.done_ts or 0)
         return m.entrant_b if m.entrant_a == eid else m.entrant_a
 
+    def _now_opponent(self, eid, fid):
+        """Who this entry is on a table with, or already drawn against, now."""
+        for m in self.store.matches.values():
+            if (m.format_id == fid and m.status in ("pending", "live") and m.is_filled()
+                    and eid in (m.entrant_a, m.entrant_b)):
+                return m.entrant_b if m.entrant_a == eid else m.entrant_a
+        return None
+
     def _challenge_busy(self, eid, fid):
         return any(eid in (c["from"], c["to"]) for c in self.store.active_challenges(fid))
 
@@ -1409,8 +1420,9 @@ class App:
         f = self._challenge_draw(eid)
         if not f or self._challenge_busy(eid, f.id):
             return []
-        last = self._last_opponent(eid, f.id)
-        return [o for o in f.entrant_ids if o != eid and o != last
+        # not the side they just played, nor the one they are playing now
+        last = {self._last_opponent(eid, f.id), self._now_opponent(eid, f.id)}
+        return [o for o in f.entrant_ids if o != eid and o not in last
                 and s.entrants.get(o) and s.entrants[o].active
                 and not self._challenge_busy(o, f.id)]
 
@@ -1429,6 +1441,8 @@ class App:
             raise ValueError("Ihr habt schon eine offene Forderung.")
         if self._challenge_busy(to, f.id):
             raise ValueError(f"{s.entrant_name(to)} hat schon eine offene Forderung.")
+        if self._now_opponent(me.id, f.id) == to:
+            raise ValueError("Gegen die spielt ihr gerade.")
         if self._last_opponent(me.id, f.id) == to:
             raise ValueError("Gegen die habt ihr gerade erst gespielt.")
         auto = bool(s.cup_rule(s.cup_of_format(f), "challenge_auto"))
@@ -1481,6 +1495,8 @@ class App:
         for x in (a, b):
             if self._challenge_busy(x, f.id):
                 raise ValueError(f"{s.entrant_name(x)} already have a challenge — call that off first.")
+        if self._now_opponent(a, f.id) == b:
+            raise ValueError("They are playing each other right now.")
         if self._last_opponent(a, f.id) == b:
             raise ValueError("They just played each other.")
         cid = s.append("challenge_open", {"from": a, "to": b, "format_id": f.id,
@@ -1509,7 +1525,8 @@ class App:
             if not (f and cup and f.kind == "open_play" and f.status == "running"
                     and f.mode() != "scramble" and s.cup_rule(cup.id, "challenges")):
                 continue
-            teams = [{"id": e, "name": s.entrant_name(e), "last": self._last_opponent(e, fid)}
+            teams = [{"id": e, "name": s.entrant_name(e), "last": self._last_opponent(e, fid),
+                      "now": self._now_opponent(e, fid)}
                      for e in f.entrant_ids if s.entrants.get(e) and s.entrants[e].active]
             active = []
             for c in s.active_challenges(fid):
@@ -1545,6 +1562,15 @@ class App:
             else:
                 item["targets"] = [{"eid": o, "name": s.entrant_name(o)}
                                    for o in self.challenge_targets(e.id)]
+                # the whole cup for the picker: who can't be picked stays in
+                # place, greyed, with why (busy / now / last)
+                busy = {x for c in s.active_challenges(f.id) for x in (c["from"], c["to"])}
+                now, last = self._now_opponent(e.id, f.id), self._last_opponent(e.id, f.id)
+                item["teams"] = [{"eid": o, "name": s.entrant_name(o),
+                                  "why": "busy" if o in busy else "now" if o == now
+                                  else "last" if o == last else ""}
+                                 for o in f.entrant_ids
+                                 if o != e.id and s.entrants.get(o) and s.entrants[o].active]
             out.append(item)
         return out
 

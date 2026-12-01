@@ -203,6 +203,20 @@ A newer call replaces the older one on the lock screen.
   match (where they enter results). The QR code (if `segno` is installed) is
   the poster's, when the wall was opened from Links.
 
+## Round 2 on the phone
+
+- **Spielmodus** opens over the page, the rest blurred, the first time
+  someone opens it at an evening: the three or four things that count
+  (called on the wall and here; one side enters the result, the other
+  confirms; Pause; *Fordern* where the cup takes challenges). *Verstanden*
+  sits under the text and takes a tap after four seconds. It closes by
+  itself once they have been called and it has been up five minutes.
+- **Results:** *gewonnen / gewinnt* green and *verloren / verliert* red in
+  the headline of every card that asks to confirm or correct a result.
+- **Removing a table** with a match on it lets that match finish: the
+  console tile, the setup list and the wall say *last match here*, and the
+  table goes as soon as the result is in.
+
 ## Fair turns (round 2)
 
 - **No instant rematch.** Two teams who just played each other are not
@@ -296,7 +310,12 @@ there unless the cup already said).
 In an open-play cup (pairs or singles) that switches it on (Setup → Players
 on their own), one entry may challenge another to be its next opponent:
 
-- On the phone under *Fordern*, a list of who you can challenge. The other
+- On the phone, the *Fordern* button opens the same picker the referee has:
+  you on the left, the opponent's slot on the right, a search line (any
+  first or last name), and every entry of the cup in a grid. Those you
+  can't pick stay in place, greyed, with why: *hat schon eine Forderung*,
+  *spielt gerade gegen euch*, *gerade gegen euch gespielt*. One button at
+  the bottom sends it. The other
   side is asked on their phone, as a push with *Annehmen / Nein*, or in
   Telegram. Ten minutes without an answer is a no. *Always accepted* skips
   the question.
@@ -304,14 +323,15 @@ on their own), one entry may challenge another to be its next opponent:
   is seated when one of the two would be the next to play anyway and the
   other is free. Otherwise both play as usual and the challenge waits.
 - One challenge per entry at a time, either way round; not the opponent you
-  just played. The challenger can call off an open one, either side an
+  are playing right now, nor the one you just played. The challenger can call off an open one, either side an
   accepted one. Going home ends it. The wall marks it *fordert* / *Forderung*.
 - Teams who would rather not use their phones can ask the referee: the
   referee screen (and the admin console, under Up next) has a *Fordern*
   fold. Tap who challenges, then whom; it goes in accepted, since both are
   standing there. A challenge asked on a phone and not yet answered can be
   accepted there for them (*They agree*), and any waiting one called off.
-  The same rules apply: one per team, not the opponent just played.
+  The same rules apply: one per team, not the opponent on the table with
+  them now or just played.
 
 ## What it does not do
 

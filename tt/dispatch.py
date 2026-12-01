@@ -229,6 +229,10 @@ def tick(store):
         # is a blocked table, a round that cannot close and a bracket that
         # cannot resolve, so settle those first and let the rest proceed
         resolve_walkovers(store)
+        # a table taken away while a match was on it goes once it is free
+        for n, t in sorted(store.tables.items()):
+            if t.closing and not t.match_id:
+                store.append("table_remove", {"number": n})
         sync_pools(store)
         for fid in list(store.format_order):
             f = store.formats.get(fid)

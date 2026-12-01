@@ -111,7 +111,9 @@ def cup_board(store, cup_id, app):
             now.append({"kind": "playing", "id": m.id, "table": n,
                         "a": app.side_name(m, "a"), "b": app.side_name(m, "b"),
                         "label": m.label, "started_ts": m.started_ts,
-                        "challenge": bool(m.meta.get("challenge"))})
+                        "challenge": bool(m.meta.get("challenge")),
+                        # paused or being removed: this is its last match
+                        "last": bool(t.paused)})
 
     rows = []
     # scheduled fixtures first — they outrank open play for a table, so they

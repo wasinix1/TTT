@@ -430,6 +430,8 @@ class Store:
             t.cup_id = p["cup_id"] or None
         if "loan" in p:
             t.loan = bool(p["loan"])
+        if "closing" in p:
+            t.closing = bool(p["closing"])
         self.tables[n] = t
 
     def _ev_table_remove(self, p, seq):

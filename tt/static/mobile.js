@@ -148,7 +148,11 @@ const STR = {
     cWon: (a, b, pl) => `You won ${a}:${b}`, cAt: (t, pl) => `Counts at ${t} unless you object.`,
     cNoWon: pl => pl ? 'Not right — we won' : 'Not right — I won', cNo: 'Not right',
     // Fordern (plan 2)
-    chH: 'Challenge', chNote: 'Pick who you want to play next. You keep your place in the line.',
+    chH: 'Challenge', chClose: 'Close', chUs: 'You', chMe: 'You', chThem: 'Opponent', chTap: pl => pl ? 'Tap a team' : 'Tap a player',
+    chWhy: { busy: () => 'has a challenge', now: () => 'playing you now', last: () => 'just played you' },
+    chSend: (a, b) => `${a} challenge ${b}`, chPickOne: () => 'Who do you want to challenge?',
+    chKeep: () => 'You keep your place in the line. It is played as soon as both sides are up.',
+    chFindT: 'Find a team or name', chFindP: 'Find a name', chNone: 'Nobody by that name can be challenged right now.', chNote: 'Pick who you want to play next. You keep your place in the line.',
     chGo: 'Challenge', chInBy: w => `${w} challenge you`, chInQ: 'To play you next, once it is your turn. No answer is a no.',
     chYes: 'Accept', chNo: 'No', chOff: 'Call off',
     chOut: (o, t) => `Challenge to ${o} — waiting for an answer` + (t ? ` until ${t}` : ''),
@@ -156,6 +160,16 @@ const STR = {
     chPlaying: o => `Your challenge against ${o} is on`,
     ciH: 'Not on the list?', ciP: 'Check yourself in and you’re in the line.', ciName: 'First and last name', ciPartner: 'Partner, first and last name', ciGo: 'Check me in',
     ciReg: 'Signed up already? Search your name.', ciRegRow: c => 'signed up · ' + c, ciTap: 'check in',
+    // the check-in screen after the scan (round 2)
+    c2Kick: 'Check in', c2Where: 'Where are you playing?', c2Name: 'Your name', c2NameP: 'First and last name',
+    c2Mate: 'Who are you playing with?', c2MateP: 'First and last name', c2Seek: 'I’m still looking for a partner',
+    c2SeekNote: 'You’ll play with the next one who checks in alone.',
+    c2Signed: 'Signed up', c2OnPhone: 'Signed up on this phone', c2Here: 'Already here',
+    c2UsPair: 'That’s us — check in', c2UsOne: 'That’s me — check in', c2MeHere: 'That’s me',
+    c2GoPair: 'We’re here', c2GoOne: 'I’m here', c2GoSeek: 'I’m here — find me a partner',
+    c2Whole: 'First and last name — the wall only shows first names.',
+    c2Already: 'Already checked in? Tap your name', c2Watch: 'Just watching', c2Change: 'change',
+    c2Full: 'Full — waiting list', c2Listed: 'On the waiting list',
     ciPairK: 'With a partner', ciSeekK: 'Looking for one',
     ciWhole: 'First and last name, please — the wall only shows the first name.',
     ciWaiting: 'You’re on the list — you’ll play with the next one who checks in alone.',
@@ -180,6 +194,7 @@ const STR = {
     iH: 'GAME MODE:', iCalled: 'You’re called — on the wall and here.',
     iResult: sc => sc ? 'After the match one side enters the result, the other confirms.' : 'After the match, tell the ref or the desk the result.',
     iBreak: 'Stepping away? Tap Break.', iOk: 'Got it',
+    iCh: pl => `<b>Challenge:</b> want to play a particular ${pl ? 'team' : 'person'}? Tap “Challenge”, or tell a referee.`,
     // the guide: a headline you get at a glance, then the detail
     gsPlay: 'Getting a match', gsAfter: 'After the match', gsIf: 'If something comes up',
     g1: ['Check in and you’re in the line', 'Nobody keeps a list.'],
@@ -302,7 +317,11 @@ const STR = {
     cBy: (b, pl) => `${b} ${pl ? 'haben' : 'hat'} eingetragen`, cLost: (a, b, pl) => `${pl ? 'Ihr habt' : 'Du hast'} ${a}:${b} verloren`,
     cWon: (a, b, pl) => `${pl ? 'Ihr habt' : 'Du hast'} ${a}:${b} gewonnen`, cAt: (t, pl) => `Zählt um ${t}, wenn ${pl ? 'ihr' : 'du'} nichts ${pl ? 'sagt' : 'sagst'}.`,
     cNoWon: pl => pl ? 'Stimmt nicht — wir haben gewonnen' : 'Stimmt nicht — ich habe gewonnen', cNo: 'Stimmt nicht',
-    chH: 'Fordern', chNote: 'Such dir aus, gegen wen ihr als Nächstes spielen wollt. Euer Platz in der Reihe bleibt.',
+    chH: 'Fordern', chClose: 'Schließen', chUs: 'Ihr', chMe: 'Du', chThem: 'Gegner', chTap: pl => pl ? 'Team antippen' : 'Name antippen',
+    chWhy: { busy: () => 'hat schon eine Forderung', now: pl => pl ? 'spielt gerade gegen euch' : 'spielt gerade gegen dich', last: pl => pl ? 'gerade gegen euch gespielt' : 'gerade gegen dich gespielt' },
+    chSend: (a, b, pl) => `${a} ${pl ? 'fordern' : 'fordert'} ${b}`, chPickOne: pl => pl ? 'Wen wollt ihr fordern?' : 'Wen willst du fordern?',
+    chKeep: pl => pl ? 'Euer Platz in der Reihe bleibt. Gespielt wird, sobald beide dran sind.' : 'Dein Platz in der Reihe bleibt. Gespielt wird, sobald ihr beide dran seid.',
+    chFindT: 'Team oder Name suchen', chFindP: 'Name suchen', chNone: 'Niemand mit diesem Namen, der gerade gefordert werden kann.', chNote: 'Such dir aus, gegen wen ihr als Nächstes spielen wollt. Euer Platz in der Reihe bleibt.',
     chGo: 'Fordern', chInBy: w => `${w} fordern euch`, chInQ: 'Als nächstes Spiel, sobald ihr dran seid. Keine Antwort heißt nein.',
     chYes: 'Annehmen', chNo: 'Nein', chOff: 'Absagen',
     chOut: (o, t) => `Forderung an ${o} — wartet auf Antwort` + (t ? ` bis ${t}` : ''),
@@ -310,6 +329,15 @@ const STR = {
     chPlaying: o => `Eure Forderung gegen ${o} läuft`,
     ciH: 'Nicht auf der Liste?', ciP: 'Trag dich selbst ein und du bist in der Reihe.', ciName: 'Vor- und Nachname', ciPartner: 'Partner:in, Vor- und Nachname', ciGo: 'Ich bin da',
     ciReg: 'Schon angemeldet? Such deinen Namen.', ciRegRow: c => 'angemeldet · ' + c, ciTap: 'einchecken',
+    c2Kick: 'Einchecken', c2Where: 'Wo spielst du mit?', c2Name: 'Wie heißt du?', c2NameP: 'Vor- und Nachname',
+    c2Mate: 'Mit wem spielst du?', c2MateP: 'Vor- und Nachname', c2Seek: 'Ich suche noch jemanden',
+    c2SeekNote: 'Du spielst mit der nächsten Person, die allein eincheckt.',
+    c2Signed: 'Angemeldet', c2OnPhone: 'Auf diesem Handy angemeldet', c2Here: 'Schon da',
+    c2UsPair: 'Das sind wir — einchecken', c2UsOne: 'Das bin ich — einchecken', c2MeHere: 'Das bin ich',
+    c2GoPair: 'Wir sind da', c2GoOne: 'Ich bin da', c2GoSeek: 'Ich bin da — such mir jemanden',
+    c2Whole: 'Bitte Vor- und Nachnamen — die Wand zeigt nur Vornamen.',
+    c2Already: 'Schon eingecheckt? Namen tippen', c2Watch: 'Nur zuschauen', c2Change: 'ändern',
+    c2Full: 'Voll — Warteliste', c2Listed: 'Auf der Warteliste',
     ciPairK: 'Mit Partner:in', ciSeekK: 'Partner:in gesucht',
     ciWhole: 'Bitte Vor- und Nachnamen — öffentlich zeigen wir nur den Vornamen.',
     ciWaiting: 'Du stehst auf der Liste — du spielst mit der nächsten Person, die allein eincheckt.',
@@ -329,6 +357,7 @@ const STR = {
     iH: 'SPIELMODUS:', iCalled: 'Du wirst aufgerufen — auf der Wand und hier.',
     iResult: sc => sc ? 'Nach dem Spiel trägt eine Seite das Ergebnis ein, die andere bestätigt.' : 'Nach dem Spiel sagst du das Ergebnis beim Schiri oder der Orga.',
     iBreak: 'Kurz weg? Pause tippen.', iOk: 'Verstanden',
+    iCh: pl => `<b>Fordern:</b> Du willst gegen ${pl ? 'ein bestimmtes Team' : 'eine bestimmte Person'} spielen? Drücke „Fordern“ oder gib einer Referee-Person Bescheid.`,
     gsPlay: 'Ans Spielen', gsAfter: 'Nach dem Spiel', gsIf: 'Wenn was ist',
     g1: ['Eingecheckt heißt: in der Reihe', 'Niemand führt eine Liste.'],
     g1op: ['Eingecheckt heißt: in der Reihe', 'Noch nicht bereit oder kurz weg? Tipp „Pause“, dann „Ich bin wieder da“, sobald du bereit bist. Gehst du? Tipp „Ich gehe heim“.'],
@@ -457,6 +486,10 @@ const store = {
    object with the same four calls as window.TTT_IO. */
 
 let venue = '';
+// a poster scanned just now (the code came in with the address), as against
+// a phone that has it from earlier this evening
+let venueFresh = false;
+const CI_SEEN = () => 'ttt_ci_seen_' + (venue || '');
 // a cup's own poster (/checkin?v=…&c=<cup>): open straight on that cup's
 // form, once, for this scan — the next visit is an ordinary one
 let posterCup = '';
@@ -465,6 +498,7 @@ if (!SIM) try {
   if (v) {
     localStorage.setItem(VENUE_KEY, JSON.stringify(v));
     posterCup = (u.searchParams.get('c') || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 20);
+    venueFresh = true;
     u.searchParams.delete('v');
     u.searchParams.delete('c');
     history.replaceState(null, '', u.pathname + u.search + u.hash);
@@ -1161,6 +1195,8 @@ function flow(x, v) {
    at least five minutes — and never back by itself (round 2). */
 const INTRO_KEY = () => 'ttt_intro_' + ((S && S.event && S.event.id) || '');
 const INTRO_MIN = 5 * 60 * 1000;
+const INTRO_READ = 4000;
+let introShown = false;   // fade in once per page, not on every repaint
 function intro() {
   const v = PV();
   if (!v || !(v.rules || {}).entered) return '';
@@ -1173,9 +1209,19 @@ function intro() {
   store.set(INTRO_KEY(), st);
   if (st.done) return '';
   const r = v.rules || {};
-  const lines = [L.iCalled, L.iResult(r.scores), (r.breaks || []).length ? L.iBreak : ''].filter(Boolean);
-  return `<div class="card2 intro"><h4>${esc(L.iH)}</h4><ol>${lines.map(t => `<li>${esc(t)}</li>`).join('')}</ol>
-    <div class="acts flush"><button class="btn ghost small" data-act="intro-ok">${esc(L.iOk)}</button></div></div>`;
+  // Fordern only where a cup of theirs takes challenges: there is a button to press
+  const ch = (v.challenges || [])[0];
+  const che = ch && (S.entrants || []).find(e => e.id === ch.eid);
+  const lines = [L.iCalled, L.iResult(r.scores), (r.breaks || []).length ? L.iBreak : ''].filter(Boolean).map(esc)
+    .concat(ch ? [L.iCh(!!che && che.player_ids.length > 1)] : []);
+  // shown on its own over a blurred page; Verstanden sits under the text and
+  // only takes a tap once there has been time to read it (counted from the
+  // first showing, so a re-render does not restart the wait)
+  const left = Math.max(0, st.t + INTRO_READ - now);
+  if (left) setTimeout(() => { if (!document.querySelector('.intro-veil .btn[disabled]')) return; render(); }, left + 50);
+  const fresh = !introShown; introShown = true;
+  return `<div class="intro-veil${fresh ? ' fresh' : ''}" role="dialog" aria-modal="true"><div class="card2 intro"><h4>${esc(L.iH)}</h4><ol>${lines.map(t => `<li><span>${t}</span></li>`).join('')}</ol>
+    <button class="btn red intro-ok${left ? ' wait' : ''}" data-act="intro-ok"${left ? ` disabled style="--read:${INTRO_READ}ms;--gone:-${INTRO_READ - left}ms"` : ''}><span>${esc(L.iOk)}</span></button></div></div>`;
 }
 
 /* Whether this entry's breaks and going home are the player's own: on the
@@ -1237,7 +1283,7 @@ function claims() {
       const fpl = myPair(), was = setsOf(c.was || []);
       return `<div class="ask verdict-card${c.sets[0] > c.sets[1] ? '' : ' lost'}">
     <div class="micro">${esc(L.fxBy(nice(c.by)))}</div>
-    <div class="sc">${esc(L.fxNow(c.sets[0] > c.sets[1], scoreLine(c.games), fpl))}</div>
+    <div class="sc">${wlc(L.fxNow(c.sets[0] > c.sets[1], scoreLine(c.games), fpl))}</div>
     <div class="note">${esc(L.fxWas(was[0] > was[1], scoreLine(c.was || []), fpl, c.done_ts ? hhmm(c.done_ts) : ''))}</div>
     <div class="stack">
       <button class="btn" data-act="confirm" data-id="${c.id}" data-yes="1">${esc(L.yes)}</button>
@@ -1251,7 +1297,7 @@ function claims() {
     const pl = !!e && e.player_ids.length > 1, by = nice(c.by), won = c.sets[0] > c.sets[1];
     return `<div class="ask verdict-card${won ? '' : ' lost'}">
     <div class="micro">${esc(L.cBy(by, / & /.test(by)))}</div>
-    <div class="sc">${esc((won ? L.cWon : L.cLost)(c.sets[0], c.sets[1], pl))}</div>
+    <div class="sc">${wlc((won ? L.cWon : L.cLost)(c.sets[0], c.sets[1], pl))}</div>
     ${isSets(c.games) ? '' : `<div class="micro">${esc(scoreLine(c.games))}</div>`}
     ${c.counts_at ? `<div class="note">${esc(L.cAt(hhmm(c.counts_at), pl))}</div>` : ''}
     <div class="stack">
@@ -1613,6 +1659,63 @@ function resultsSection() {
 /* Fordern (plan 2): your challenge, if there is one, and otherwise who you
    could challenge — folded, a tap away. Only in an open-play cup that
    takes challenges; the server says which (App.challenge_view). */
+/* "lisa", "lang", "lisa l", "dana" all find "Lisa Lang & Dana Dorn":
+   every word typed starts a word of the name, accents and case aside */
+const fold = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function chHit(name, q) {
+  const ws = fold(name).split(/[^a-z0-9ß]+/).filter(Boolean);
+  return fold(q).split(/\s+/).filter(Boolean).every(w => ws.some(x => x.startsWith(w)));
+}
+/* A verdict headline with its won / lost word in colour (green / red) */
+const WL = /\b(gewonnen|gewinnt|gewinnst|won|win|verloren|verliert|verlierst|lost|lose)\b/g;
+const wlc = t => esc(t).replace(WL, w => `<span class="${/^(gew|w)/.test(w) ? 'v-won' : 'v-lost'}">${w}</span>`);
+/* Fordern over the whole screen, as the referee has it (#68): your side
+   fixed on the left, the opponent's slot on the right, every team of the
+   cup in a grid, the ones you can't pick greyed with why, and one button. */
+let chs = null;                          // { eid, pick, q }
+function openChs(eid) {
+  chs = { eid, pick: null, q: '' };
+  const el = document.createElement('div');
+  el.id = 'chs'; el.className = 'chs';
+  el.innerHTML = `<div class="chs-in" role="dialog" aria-modal="true" aria-labelledby="chs-t">
+    <div class="chs-head"><b id="chs-t">${esc(L.chH)}</b><button class="link" data-act="chs-close">${esc(L.chClose)}</button></div>
+    <div class="chs-top"><div class="slots"></div>
+      <label class="chq"><input type="search" id="chs-q" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></label></div>
+    <div class="chs-body"><div class="chs-grid"></div></div>
+    <div class="chs-foot"></div></div>`;
+  el.querySelector('#chs-q').addEventListener('input', e => { if (chs) { chs.q = e.target.value; drawChs(); } });
+  document.body.appendChild(el);
+  document.body.classList.add('chs-open');
+  drawChs();
+}
+function closeChs() {
+  chs = null;
+  const el = $('chs'); if (el) el.remove();
+  document.body.classList.remove('chs-open');
+}
+function drawChs() {
+  const el = $('chs');
+  if (!chs || !el) return;
+  const x = ((PV() || {}).challenges || []).find(c => c.eid === chs.eid);
+  if (!x || x.mine || !x.teams) return closeChs();
+  const me = (S.entrants || []).find(e => e.id === chs.eid);
+  const pl = !!me && me.player_ids.length > 1;
+  const pick = x.teams.find(t => t.eid === chs.pick && !t.why);
+  if (!pick) chs.pick = null;
+  el.querySelector('#chs-q').placeholder = pl ? L.chFindT : L.chFindP;
+  el.querySelector('.slots').innerHTML = `<div class="slot on"><span class="lbl">${esc(pl ? L.chUs : L.chMe)}</span><b>${esc(nice(me ? me.name : ''))}</b></div>
+    <span class="vs">vs</span>
+    <button class="slot${pick ? ' on' : ' next'}" data-act="chs-clear"><span class="lbl">${esc(L.chThem)}</span><b>${esc(pick ? nice(pick.name) : L.chTap(pl))}</b>${pick ? '<i aria-hidden="true">×</i>' : ''}</button>`;
+  const teams = x.teams.slice().sort((a, b) => nice(a.name).localeCompare(nice(b.name), 'de')).filter(t => chHit(t.name, chs.q));
+  el.querySelector('.chs-grid').innerHTML = teams.map(t => {
+    const on = t.eid === chs.pick;
+    return `<button class="team${on ? ' on' : ''}" data-act="chs-team" data-to="${esc(t.eid)}"${t.why ? ' disabled' : ''}>
+      <b>${esc(nice(t.name))}</b>${t.why ? `<span>${esc(L.chWhy[t.why](pl))}</span>` : ''}</button>`;
+  }).join('') || `<p class="note">${esc(L.chNone)}</p>`;
+  el.querySelector('.chs-foot').innerHTML = `<button class="btn red wide${pick ? '' : ' off'}" data-act="chs-go"${pick ? '' : ' disabled'}>${
+    esc(pick ? L.chSend(nice(me ? me.name : ''), nice(pick.name), pl) : L.chPickOne(pl))}${pick ? ' <span class="ar">→</span>' : ''}</button>
+    <p class="note">${esc(L.chKeep(pl))}</p>`;
+}
 function challengeBlock() {
   const v = PV();
   const xs = (v && v.challenges) || [];
@@ -1627,11 +1730,8 @@ function challengeBlock() {
         : `<button class="btn ghost small" data-act="ch-off" data-id="${c.id}">${esc(L.chOff)}</button>`}</div>`;
     }
     if (c || !x.targets.length) return '';
-    const open = ui.chOpen === x.eid;
-    return `<details class="fold"${open ? ' open' : ''} data-ch="${esc(x.eid)}"><summary>${title}</summary>
-      <p class="note">${esc(L.chNote)}</p><div class="list">${x.targets.map(t =>
-        `<div class="res"><span><span class="w">${esc(nice(t.name))}</span></span>
-          <button class="btn ghost small" data-act="ch-to" data-to="${esc(t.eid)}">${esc(L.chGo)}</button></div>`).join('')}</div></details>`;
+    // one button; the picker opens over the page (the referee's design, #68)
+    return `<button class="chgo2" data-act="chs-open" data-eid="${esc(x.eid)}"><span class="chb">${esc(L.chH)}${xs.length > 1 ? ` <em>${esc(x.cup)}</em>` : ''}</span></button>`;
   }).join('');
 }
 
@@ -1668,7 +1768,7 @@ function unconfirmedCard(v) {
   const pl = myPair();
   return `<div class="ask verdict-card lost">
     <div class="micro">${esc(L.pH(pl))}</div>
-    <div class="sc">${esc(L.pLost(nice(r.opponent), scoreLine(r.games), pl))}</div>
+    <div class="sc">${wlc(L.pLost(nice(r.opponent), scoreLine(r.games), pl))}</div>
     <div class="stack">
       <button class="btn" data-act="unconf-ok" data-m="${esc(r.match_id)}">${esc(L.pOk)}</button>
       <button class="btn no" data-act="appeal" data-m="${esc(r.match_id)}">${esc(L.pNo)}</button>
@@ -1969,7 +2069,11 @@ function savedRegs() {
    check in. And, as a name is typed, who is expected under it. */
 async function ciLookup(qq) {
   if (!IO.playerAct || !P || !(P.checkin || []).length) return;
-  const repaint = () => { if ($('picker').classList.contains('on')) $('names').innerHTML = pickerRows($('find').value); };
+  const repaint = () => {
+    if (!$('picker').classList.contains('on')) return;
+    if (ui.ciMode) return updateCheckin();
+    $('names').innerHTML = pickerRows($('find').value);
+  };
   if (qq == null) {
     const tokens = savedRegs().map(x => x.token);
     if (!tokens.length) return;
@@ -1981,7 +2085,8 @@ async function ciLookup(qq) {
   if (qq.length < 2) return;
   ciLookup.t = setTimeout(async () => {
     const r = await IO.playerAct(null, 'find', { q: qq }).catch(() => null);
-    if (r && r.ok && $('find').value.trim().toLowerCase() === qq) { ui.ciQ = qq; ui.ciFound = r.body.found || []; repaint(); }
+    const now = ui.ciMode ? (ui.ciName || '').trim().toLowerCase() : $('find').value.trim().toLowerCase();
+    if (r && r.ok && now === qq) { ui.ciQ = qq; ui.ciFound = r.body.found || []; repaint(); }
   }, 200);
 }
 
@@ -2023,7 +2128,7 @@ async function checkin(data) {
       // on the list, waiting for a partner, or in already from the desk
       toast(c.waiting ? L.ciWaiting : c.waitlist ? (c.desk ? L.wlDesk : toastText('waitlist')) : L.ciAlready);
       ui.ciMine = { ...(ui.ciMine || {}), [data.token || '']: 'confirmed' };
-      $('names').innerHTML = pickerRows($('find').value);
+      if (ui.ciMode) { ui.ciPick = null; renderCheckin(); } else $('names').innerHTML = pickerRows($('find').value);
       return;
     }
     me = { event: (S.event || {}).id || '', player: r.body.player_id, key: r.body.key };
@@ -2035,7 +2140,84 @@ async function checkin(data) {
     scrollTo({ top: 0 });
   } finally { busy = false; }
 }
+/* ------------------------------------------------------------ check-in after the scan
+
+   One screen, open by itself the first time a phone arrives from the poster
+   and is nobody yet (round 2): the cup, the name or two names, and one
+   button. Somebody who signed up ahead turns up as a card as their name is
+   typed — one tap. Somebody already here is a link away. */
+function ciCups() { return (P && P.checkin) || []; }
+function ciCupSel() {
+  const cups = ciCups();
+  return cups.find(c => c.id === ui.ciCup) || (cups.length === 1 ? cups[0] : null);
+}
+function openCheckin() {
+  if (!ciCups().length) return openPicker();
+  ui.ciMode = true; ui.ciPick = null;
+  $('picker').classList.add('ci2');
+  renderCheckin();
+  $('scrim').classList.add('on');
+  $('picker').classList.add('on');
+  ciLookup();
+}
+function renderCheckin() {
+  const cup = ciCupSel(), cups = ciCups();
+  const kick = `<p class="kick">${esc(L.c2Kick)}</p>`;
+  const foot = `<div class="c2links"><button class="link" data-act="ci-here">${esc(L.c2Already)}</button>
+      <button class="link" data-act="ci-close">${esc(L.c2Watch)}</button></div>`;
+  if (!cup) {
+    $('names').innerHTML = kick + `<h3>${esc(L.c2Where)}</h3><div class="c2cups">${cups.map(c =>
+      `<button class="c2card" data-act="ci-cup2" data-cup="${esc(c.id)}"><b>${esc(c.name)}</b>${c.full ? `<span>${esc(L.c2Full)}</span>` : ''}</button>`).join('')}</div>` + foot;
+    return;
+  }
+  const pair = cup.entry === 'pair', seek = pair && ui.ciKind === 'seeking';
+  $('names').innerHTML = kick + `<h3>${esc(cup.name)}${cups.length > 1 && !ui.ciLock
+      ? ` <button class="link c2chg" data-act="ci-cup2" data-cup="">${esc(L.c2Change)}</button>` : ''}</h3>
+    <label class="c2l" for="c2-name">${esc(L.c2Name)}</label>
+    <input class="c2in" id="c2-name" data-ui="c2-name" value="${esc(ui.ciName || '')}" placeholder="${esc(L.c2NameP)}" autocomplete="name" autocapitalize="words" enterkeyhint="next">
+    <div id="c2-hits"></div>
+    <div id="c2-more">${pair ? `
+      <label class="c2l" for="c2-mate"${seek ? ' hidden' : ''}>${esc(L.c2Mate)}</label>
+      <input class="c2in" id="c2-mate" data-ui="c2-mate" value="${esc(ui.ciPartner || '')}" placeholder="${esc(L.c2MateP)}" autocapitalize="words"${seek ? ' hidden' : ''}>
+      <button class="c2chk${seek ? ' on' : ''}" data-act="ci-seek"><i></i>${esc(L.c2Seek)}</button>
+      ${seek ? `<p class="note">${esc(L.c2SeekNote)}</p>` : ''}` : ''}</div>
+    <button class="btn red c2go" id="c2-go" data-act="ci-go"></button>` + foot;
+  updateCheckin();
+}
+/* What typing changes without redrawing the fields: the cards that match,
+   and what the one button says and whether it can be pressed. */
+function updateCheckin() {
+  const cup = ciCupSel();
+  if (!ui.ciMode || !cup || !$('c2-go')) return;
+  const pair = cup.entry === 'pair', seek = pair && ui.ciKind === 'seeking';
+  const qq = (ui.ciName || '').trim().toLowerCase();
+  const mine = savedRegs().filter(x => ['pending', 'prewait', 'lapsed'].includes((ui.ciMine || {})[x.token]) && (!x.cup || x.cup === cup.name));
+  const found = qq.length >= 2 && ui.ciQ === qq ? (ui.ciFound || []).filter(r => r.cup === cup.name) : [];
+  const here = qq.length >= 2 ? (S.players || []).filter(p => p.name.toLowerCase().startsWith(qq.split(/\s+/)[0]) &&
+      (S.entrants || []).some(e => e.cup_id === cup.id && e.player_ids.includes(p.id))).slice(0, 3) : [];
+  const card = (key, top, name, sel) => `<button class="c2card${sel ? ' on' : ''}" data-act="ci-hit" data-k="${esc(key)}"><span>${esc(top)}</span><b>${esc(name)}</b></button>`;
+  const pk = ui.ciPick;
+  $('c2-hits').innerHTML = mine.map(x => card('t:' + x.token, L.c2OnPhone, x.name, pk === 't:' + x.token)).join('')
+    + found.map(r => card('r:' + r.id, r.listed ? L.c2Listed : L.c2Signed, r.name, pk === 'r:' + r.id)).join('')
+    + here.map(p => {
+      const e = (S.entrants || []).find(e => e.cup_id === cup.id && e.player_ids.includes(p.id));
+      return card('p:' + p.id, L.c2Here, nice(e ? e.name : p.name), pk === 'p:' + p.id);
+    }).join('');
+  const more = $('c2-more');
+  if (more) more.hidden = !!pk;
+  const whole = n => n.trim().split(/\s+/).length > 1;
+  const go = $('c2-go');
+  if (pk) {
+    go.textContent = pk.startsWith('p:') ? L.c2MeHere : pair ? L.c2UsPair : L.c2UsOne;
+    go.disabled = false;
+  } else {
+    go.textContent = seek ? L.c2GoSeek : pair ? L.c2GoPair : L.c2GoOne;
+    go.disabled = !(whole(ui.ciName || '') && (!pair || seek || whole(ui.ciPartner || '')));
+  }
+}
 function openPicker() {
+  ui.ciMode = false;
+  $('picker').classList.remove('ci2');
   if (SHELL === 'web' && IO.player && !P) IO.player(null).then(r => { if (r.ok) { P = r.body; $('names').innerHTML = pickerRows($('find').value); } }).catch(() => { });
   $('find').value = '';
   $('find').placeholder = L.find;
@@ -2046,7 +2228,7 @@ function openPicker() {
   $('picker').classList.add('on');
   ciLookup();
 }
-function closePicker() { $('scrim').classList.remove('on'); $('picker').classList.remove('on'); }
+function closePicker() { $('scrim').classList.remove('on'); $('picker').classList.remove('on'); ui.ciMode = false; }
 
 /* Choosing a name is a focus pull: the room goes soft, the hero comes in. */
 function pick(pid, row) {
@@ -2109,6 +2291,7 @@ function render(entering) {
   const pill = $('pill');
   pill.hidden = SHELL !== 'web' || known() || listed;
   if (!pill.hidden) put(pill, `<b>${esc(L.pillQ)}</b><span>${esc(P && (P.checkin || []).length ? L.pillCi : L.pillA)}</span>`);
+  drawChs();
   put($('mine'), intro() + guide() + signup() + joinable() + challengeBlock() + myGames() + evening());
   renderRoom();
   put($('tail'), howLink() + orga() + settings());
@@ -2183,6 +2366,8 @@ document.addEventListener('input', e => {
   if (e.target.id === 'res-q') { ui.q = e.target.value; return renderRoom(); }
   if (e.target.id === 'find') { $('names').innerHTML = pickerRows(e.target.value); ciLookup(e.target.value.trim().toLowerCase()); return; }
   if (k === 'ci-name') { ui.ciName = e.target.value; return; }
+  if (k === 'c2-name') { ui.ciName = e.target.value; ui.ciPick = null; updateCheckin(); ciLookup(e.target.value.trim().toLowerCase()); return; }
+  if (k === 'c2-mate') { ui.ciPartner = e.target.value; updateCheckin(); return; }
   if (k === 'ci-partner') { ui.ciPartner = e.target.value; return; }
   if (k === 'name') ui.name = e.target.value;
   else if (k === 'partner') ui.partner[e.target.dataset.cup] = e.target.value;
@@ -2209,7 +2394,7 @@ document.addEventListener('input', e => {
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]');
   if (!b) {
-    if (e.target.id === 'scrim') { closePicker(); closePad(); }
+    if (e.target.id === 'scrim') { if (ui.ciMode) store.set(CI_SEEN(), 1); closePicker(); closePad(); }
     return;
   }
   const a = b.dataset.act, d = b.dataset;
@@ -2222,6 +2407,20 @@ document.addEventListener('click', async e => {
   if (a === 'pick') return pick(d.p, b);
   if (a === 'not-me') return forget();
   if (a === 'ci-cup') { ui.ciCup = d.cup; ui.ciLock = false; $('names').innerHTML = pickerRows($('find').value); return; }
+  if (a === 'ci-cup2') { ui.ciCup = d.cup; ui.ciLock = false; ui.ciPick = null; buzz('light'); return renderCheckin(); }
+  if (a === 'ci-seek') { ui.ciKind = ui.ciKind === 'seeking' ? 'pair' : 'seeking'; return renderCheckin(); }
+  if (a === 'ci-hit') { ui.ciPick = ui.ciPick === d.k ? null : d.k; buzz('light'); return updateCheckin(); }
+  if (a === 'ci-here') return openPicker();
+  if (a === 'ci-close') { store.set(CI_SEEN(), 1); return closePicker(); }
+  if (a === 'ci-go') {
+    const cup = ciCupSel(), pk = ui.ciPick;
+    if (!cup) return;
+    if (pk && pk.startsWith('t:')) return void checkin({ token: pk.slice(2) });
+    if (pk && pk.startsWith('r:')) return void checkin({ registration_id: pk.slice(2) });
+    if (pk && pk.startsWith('p:')) return pick(pk.slice(2));
+    const pair = cup.entry === 'pair', kind = pair ? (ui.ciKind === 'seeking' ? 'seeking' : 'pair') : 'single';
+    return void checkin({ cup_id: cup.id, kind, name: (ui.ciName || '').trim(), partner_name: kind === 'pair' ? (ui.ciPartner || '').trim() : '' });
+  }
   if (a === 'checkin-reg') return void checkin({ registration_id: d.id });
   if (a === 'checkin-mine') return void checkin({ token: d.token });
   if (a === 'ci-kind') { ui.ciKind = d.kind; $('names').innerHTML = pickerRows($('find').value); return; }
@@ -2245,6 +2444,11 @@ document.addEventListener('click', async e => {
   if (a === 'appeal') { buzz('light'); return openPad(d.m); }
   if (a === 'unconf-ok') { store.set(SEEN_KEY(), [...new Set([...(store.get(SEEN_KEY()) || []), d.m])]); return render(); }
   if (a === 'ch-to') return void act('challenge', { to: d.to });
+  if (a === 'chs-open') return void openChs(d.eid);
+  if (a === 'chs-close') return void closeChs();
+  if (a === 'chs-clear') { if (chs) { chs.pick = null; drawChs(); } return; }
+  if (a === 'chs-team') { if (chs) { chs.pick = chs.pick === d.to ? null : d.to; chs.q = ''; const q = $('chs-q'); if (q) q.value = ''; drawChs(); } return; }
+  if (a === 'chs-go') { if (chs && chs.pick) { const to = chs.pick; closeChs(); act('challenge', { to }); } return; }
   if (a === 'ch-answer') return void act('challenge_answer', { id: +d.id, yes: !!d.yes });
   if (a === 'ch-off') return void act('challenge_answer', { id: +d.id, withdraw: true });
   if (SHELL !== 'tg') {
@@ -2317,11 +2521,12 @@ function start() {
     // a name from another evening is not this evening's
     if (SHELL === 'web' && me && S && S.event && me.event && me.event !== (S.event.id || '')) { me = null; store.del(ME_KEY); render(); }
     else if (SHELL === 'web' && me && !me.key && myPlayer()) claimKey(me.player);
-    // scanned a cup's own poster and not anybody here yet: its form, open
-    if (SHELL === 'web' && posterCup && !(me && me.key) && P
-        && (P.checkin || []).some(c => c.id === posterCup)) {
-      ui.ciCup = posterCup; ui.ciLock = true;
-      openPicker();
+    // arrived from a poster and nobody here yet: the check-in screen, open,
+    // on the poster's cup if it named one — once; after that the pill
+    if (SHELL === 'web' && !(me && me.key) && P && (P.checkin || []).length
+        && (posterCup || venueFresh) && !store.get(CI_SEEN())) {
+      if ((P.checkin || []).some(c => c.id === posterCup)) { ui.ciCup = posterCup; ui.ciLock = true; }
+      openCheckin();
     }
     posterCup = '';
     // opened from the "how did it go?" call (tt/push.py, plan 3.3):
@@ -2347,7 +2552,7 @@ function start() {
     render();
     const n = $('num'); n.style.removeProperty('font-size'); fit(n, $('hero').clientWidth);
   });
-  $('pill').addEventListener('click', openPicker);
+  $('pill').addEventListener('click', () => (P && (P.checkin || []).length ? openCheckin() : openPicker()));
   // the challenge list stays open across redraws once opened
   document.addEventListener('toggle', e => {
     const el = e.target;

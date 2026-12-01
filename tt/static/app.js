@@ -516,6 +516,8 @@ function draftOf(m) {
    with a cell per game under G1 G2 G3. The cells are the same inputs as on
    the painted tiles (same ids, same drafts), so nothing else changes. */
 const isRef = () => !!S && S.role === 'referee' && !PAST;
+// a paused (or removed) table finishes the match on it, then takes no other
+const lastNote = t => t.paused ? (t.closing ? 'last match here — then the table goes' : 'last match here — then on break') : '';
 function sheetTile(t) {
   const m = t.match;
   const custom = t.name && !/^Table\s+\d+$/.test(t.name) ? t.name : '';
@@ -526,7 +528,7 @@ function sheetTile(t) {
   const st = draftOf(m), s = m.scoring;
   const winner = st.decided ? (st.wa > st.wb ? 'a' : 'b') : '';
   const what = [S.cups.length > 1 ? cupName(m.cup_id) : '', m.label].filter(Boolean).join(' · ');
-  const sub = [`Best of ${s.best_of} to ${s.points_to}`, m.started_ts ? 'since ' + hhmm(m.started_ts) : '', custom, t.paused ? 'table on break' : '']
+  const sub = [`Best of ${s.best_of} to ${s.points_to}`, m.started_ts ? 'since ' + hhmm(m.started_ts) : '', custom, lastNote(t)]
     .filter(Boolean).join(' · ');
   const cells = side => st.d.map(([a, b], i) => {
     const done = a !== '' && b !== '';
@@ -648,7 +650,7 @@ function tile(t) {
   // what is being played: the cup in Everyone, the round in a cup — and,
   // for whoever enters results, since when and the table's own name
   const top = [showCup ? cupName(m.cup_id) : m.label, sc && m.started_ts ? 'since ' + hhmm(m.started_ts) : '',
-    sc ? custom : '', sc && t.paused ? 'table on break' : ''].filter(Boolean).map(esc).join(' · ');
+    sc ? custom : '', sc ? lastNote(t) : ''].filter(Boolean).map(esc).join(' · ');
   const winner = st && st.decided ? (st.wa > st.wb ? 'a' : 'b') : '';
   const cells = side => !sc ? '' : `<div class="cells">${st.d.map(([a, b], i) => {
       const done = a !== '' && b !== '';
@@ -939,13 +941,15 @@ function drawChalM() {
   const other = A || B;
   // why a team cannot be picked now, or '' if it can
   const why = t => busy.has(t.id) ? 'has a challenge'
+    : other && t.id !== other.id && (other.now === t.id || t.now === other.id) ? 'playing them now'
     : other && t.id !== other.id && (other.last === t.id || t.last === other.id) ? 'just played them' : '';
   const slot = (t, k, lbl) => `<button class="slot${t ? ' on' : ''}${!t && (k === 'a' ? !A : A && !B) ? ' next' : ''}" data-act="chal-slot" data-k="${k}">
       <span class="lbl">${lbl}</span><b>${t ? esc(nice(t.name)) : 'tap a team'}</b>${t ? '<i aria-hidden="true">×</i>' : ''}</button>`;
   el.querySelector('.slots').innerHTML = slot(A, 'a', 'Challenges') + '<span class="vs">vs</span>' + slot(B, 'b', 'Challenged');
-  const q = chalM.q.trim().toLowerCase();
-  const hit = t => !q || nm(t.name).toLowerCase().split(/[\s&]+/).some(w => w.startsWith(q))
-    || nm(t.name).toLowerCase().includes(q);
+  // every word typed starts a word of the name (either player's), accents and case aside
+  const fold = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const qs = fold(chalM.q).split(/\s+/).filter(Boolean);
+  const hit = t => { const ws = fold(t.name).split(/[^a-z0-9ß]+/).filter(Boolean); return qs.every(w => ws.some(x => x.startsWith(w))); };
   const teams = d.teams.slice().sort((x, y) => nice(x.name).localeCompare(nice(y.name), 'de')).filter(hit);
   el.querySelector('.chgrid').innerHTML = teams.map(t => {
     const sel = t.id === chalM.a || t.id === chalM.b, w = sel ? '' : why(t);
@@ -2235,7 +2239,8 @@ function tablesSection() {
     const busy = !!t.match;
     // the cup is only worth naming when the cell's own select doesn't say it
     const own = !many || (t.cup_id && t.cup_id === t.match?.cup_id);
-    const state = t.paused ? 'Paused' : busy ? (own ? 'Playing' : `Playing · ${esc(cupName(t.match.cup_id) || 'a match')}`) : 'Free';
+    const state = busy && t.paused ? (t.closing ? 'Last match, then removed' : 'Last match, then paused')
+      : t.paused ? 'Paused' : busy ? (own ? 'Playing' : `Playing · ${esc(cupName(t.match.cup_id) || 'a match')}`) : 'Free';
     return `<div class="tcell${t.paused ? ' paused' : ''}${busy ? ' busy' : ''}">
       <span class="mt" aria-hidden="true"><span>${t.number}</span></span>
       ${auto('tn-' + t.number, 'set_table:' + t.number, 'name', t.name,
@@ -2246,7 +2251,7 @@ function tablesSection() {
       <span class="tstate micro">${state}</span>
       <span class="tacts">
         <button class="link" data-act="pause" data-t="${t.number}">${t.paused ? 'Resume' : 'Pause'}</button>
-        ${busy ? '' : `<button class="link" data-act="rm-table" data-t="${t.number}">Remove</button>`}
+        ${busy && t.closing ? '' : `<button class="link" data-act="rm-table" data-t="${t.number}">${busy ? 'Remove after this match' : 'Remove'}</button>`}
       </span></div>`;
   };
   const body = `<div class="tset">${S.tables.map(cell).join('')}
@@ -3970,7 +3975,11 @@ document.addEventListener('click', async e => {
     const n = S.tables.length ? Math.max(...S.tables.map(t => t.number)) + 1 : 1;
     return void api('set_table', { number: n, name: 'Table ' + n });
   }
-  if (a === 'rm-table') return void api('remove_table', { number: +b.dataset.t });
+  if (a === 'rm-table') {
+    const r = await api('remove_table', { number: +b.dataset.t });
+    if (r && r.closing) toast(`Table ${b.dataset.t} goes as soon as the match on it is over`);
+    return;
+  }
   if (a === 'lend-table') return void api('lend_table', { number: +b.dataset.t });
   if (a === 'share-tables') {
     if (!confirm('Put every table back into the shared pool?')) return;

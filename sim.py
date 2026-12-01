@@ -1509,17 +1509,12 @@ def test_housekeeping():
     check(not [q for q in s.queue if not s.entrant_available(q.entrant_id, busy)],
           "no permanently blocked ghost rows are left in the queue")
 
-    # A table with a live match on it can no longer be removed. It used to
-    # be allowed and left the match with no table and no way to score it —
-    # and, in a draw that pairs on demand, nothing that would ever pick it
-    # up again. Free it first; that is one click either way.
+    # Removing a table with a live match on it once left the match with no
+    # table and no way to score it. Now (round 2) the match finishes first:
+    # the table takes nothing new and goes once it is free.
     mid = s.tables[1].match_id
-    refused = False
-    try:
-        app.act("admin", "remove_table", {"number": 1})
-    except Exception:
-        refused = True
-    check(refused, "a table holding a live match cannot be removed")
+    out = app.act("admin", "remove_table", {"number": 1})
+    check(out.get("closing") and 1 in s.tables, "a table holding a live match is not pulled from under it")
     check(s.tables[1].match_id == mid, "and the match is still on it, scoreable")
     app.act("admin", "set_table", {"number": 1, "paused": True})
     app.act("admin", "put_back", {"match_id": mid})

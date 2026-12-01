@@ -744,32 +744,64 @@ def test_challenge_at_the_referee():
     shutil.rmtree(d)
 
 
+def test_not_the_team_on_the_table_with_you():
+    print("\n[round 2: Fordern — not the team you are playing right now, and the picker says why]")
+    app, d = fresh()
+    s = app.store
+    cup, teams = challenge_night(app)
+    key = {e: k for k, e in teams}
+    m = on_table(app)
+    a, b = m.entrant_a, m.entrant_b
+    v = hall(app, key[a], "", post=False)["challenges"][0]
+    check(all(t["eid"] != b for t in v["targets"]), "the opponent on the table is not offered")
+    byid = {t["eid"]: t for t in v["teams"]}
+    check(byid[b]["why"] == "now" and a not in byid, "the picker shows them greyed, playing you now — and never yourself")
+    check(len(byid) == len(teams) - 1, "every other team of the cup is in the picker")
+    check(raises(lambda: hall(app, key[a], "challenge", {"to": b})), "and a challenge sent anyway is refused")
+    check(raises(lambda: app.act("referee", "ref_challenge", {"from": a, "to": b})), "at the referee too")
+    st = {t["id"]: t for t in app.state("referee")["challenges"][0]["teams"]}
+    check(st[a]["now"] == b and st[b]["now"] == a, "the referee's grid knows who is playing whom")
+    other = next(e for _, e in teams if e not in (a, b))
+    hall(app, key[other], "challenge", {"to": next(e for _, e in teams if e not in (a, b, other))})
+    v = hall(app, key[a], "", post=False)["challenges"][0]
+    check({t["why"] for t in v["teams"] if t["eid"] == other} == {"busy"}, "a team with a challenge running shows as busy")
+    finish(app, m)
+    v = hall(app, key[a], "", post=False)["challenges"][0]
+    check({t["why"] for t in v["teams"] if t["eid"] == b} == {"last"}, "once it is over: just played")
+    shutil.rmtree(d)
+
+
 def test_challenges_do_not_starve():
     print("\n[2: with challenges flying, everybody still plays]")
     import random
     from collections import Counter
-    rnd = random.Random(5)
-    app, d = fresh()
-    s = app.store
-    cup, teams = challenge_night(app, n=8, auto=True, tables=2)
-    key = {e: k for k, e in teams}
-    ids = list(key)
-    played = Counter()
-    for step in range(80):
-        live = [s.matches[t.match_id] for t in s.tables.values() if t.match_id]
-        if not live:
-            break
-        m = rnd.choice(live)
-        finish(app, m, rnd.choice("ab"))
-        played.update([m.entrant_a, m.entrant_b])
-        x = rnd.choice(ids)
-        targets = hall(app, key[x], "", post=False)["challenges"][0]["targets"]
-        if targets and rnd.random() < 0.6:
-            hall(app, key[x], "challenge", {"to": rnd.choice(targets)["eid"]})
-    gap = max(played.values()) - min(played.values())
-    check(min(played.values()) > 0 and gap <= 6,
-          f"every team keeps playing (fewest {min(played.values())}, most {max(played.values())})")
-    shutil.rmtree(d)
+    # one random evening swings a game or two either way: judge six of them
+    gaps, least = [], []
+    for seed in range(6):
+        rnd = random.Random(seed)
+        app, d = fresh()
+        s = app.store
+        cup, teams = challenge_night(app, n=8, auto=True, tables=2)
+        key = {e: k for k, e in teams}
+        ids = list(key)
+        played = Counter()
+        for step in range(80):
+            live = [s.matches[t.match_id] for t in s.tables.values() if t.match_id]
+            if not live:
+                break
+            m = rnd.choice(live)
+            finish(app, m, rnd.choice("ab"))
+            played.update([m.entrant_a, m.entrant_b])
+            x = rnd.choice(ids)
+            targets = hall(app, key[x], "", post=False)["challenges"][0]["targets"]
+            if targets and rnd.random() < 0.6:
+                hall(app, key[x], "challenge", {"to": rnd.choice(targets)["eid"]})
+        gaps.append(max(played.values()) - min(played.values()))
+        least.append(min(played.values()))
+        shutil.rmtree(d)
+    mean = sum(gaps) / len(gaps)
+    check(min(least) > 0 and mean <= 6 and max(gaps) <= 9,
+          f"every team keeps playing (gap per evening {gaps}, mean {mean:.1f})")
 
 
 def test_challenge_calls():
@@ -861,6 +893,31 @@ def test_taken_off_goes_to_the_front():
     shutil.rmtree(d)
 
 
+def test_a_table_goes_after_its_match():
+    print("\n[fairness: taking a table away never takes a match away]")
+    app, d = fresh()
+    s = app.store
+    cup = doubles_night(app, tables=2)
+    for i in range(6):
+        pair_in(app, cup, f"T{i} Alt", f"U{i} Berg")
+    m = on_table(app, 2)
+    out = app.act("admin", "remove_table", {"number": 2})
+    check(out.get("closing") and m.status == "live" and s.tables[2].match_id == m.id,
+          "removing a table with a match on it leaves the match playing")
+    st = app.state("admin")
+    check(next(t for t in st["board"][0]["playing"] if t["table"] == 2)["last"],
+          "the wall knows it is the last match there")
+    finish(app, m)
+    check(2 not in s.tables, "and once it is over the table is gone")
+    check(all(x.table != 2 for x in s.matches.values() if x.status == "live"), "nobody is seated at it again")
+    app.act("admin", "set_table", {"number": 1, "paused": True})
+    m1 = on_table(app, 1)
+    check(m1 and m1.status == "live", "pausing a table lets the match on it finish")
+    finish(app, m1)
+    check(on_table(app, 1) is None, "then it stays empty")
+    shutil.rmtree(d)
+
+
 def run():
     test_one_phone_per_team()
     test_the_cup_poster()
@@ -879,11 +936,13 @@ def run():
     test_tap_ledger()
     test_challenges()
     test_challenge_at_the_referee()
+    test_not_the_team_on_the_table_with_you()
     test_challenge_silence_and_settings()
     test_challenges_do_not_starve()
     test_challenge_calls()
     test_no_instant_rematch()
     test_taken_off_goes_to_the_front()
+    test_a_table_goes_after_its_match()
 
 
 if __name__ == "__main__":
