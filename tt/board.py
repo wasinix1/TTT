@@ -113,7 +113,9 @@ def cup_board(store, cup_id, app):
                         "label": m.label, "started_ts": m.started_ts,
                         "challenge": bool(m.meta.get("challenge")),
                         # paused or being removed: this is its last match
-                        "last": bool(t.paused)})
+                        "last": bool(t.paused),
+                        # a result waiting for an answer: nobody asks "fertig?"
+                        "entered": bool(store.open_claims(m))})
 
     rows = []
     # scheduled fixtures first — they outrank open play for a table, so they
@@ -224,8 +226,9 @@ def cup_board(store, cup_id, app):
 def overdue_after(store, cup_id, per=None):
     """Seconds on a table after which a match has probably finished with
     nobody entering it: twice how long matches take tonight, and at least
-    ten minutes more. The console and the wall say so from here, and open
-    play can drop the match some minutes later (tt/play.py)."""
+    ten minutes more. The console and the wall say so from here, and the
+    players' phones ask whether they are done (round 2: the clock asks,
+    never decides)."""
     per = store.median_match_seconds(cup_id) if per is None else per
     return int(max(2 * per, per + 600))
 

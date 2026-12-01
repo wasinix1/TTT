@@ -2373,52 +2373,60 @@ def on_table(app, keys):
     return m, keys[name(m.side_a[0])], keys[name(m.side_b[0])]
 
 
-def test_open_play_drops_a_match_nobody_entered():
-    print("\n[open play: a match nobody entered anything for is dropped, a while after running long]")
+def _raises(fn, exc=Exception):
+    try:
+        fn()
+    except exc:
+        return True
+    return False
+
+
+def test_the_clock_asks_and_never_decides():
+    print("\n[round 2: a match running long is never dropped by the clock — the players are asked]")
     app, d = fresh()
     s = app.store
     (cup,) = pool_event(app, kind="open_play", config={"mode": "singles"})
     for t in list(s.tables)[1:]:
         app.act("admin", "remove_table", {"number": t})
     app.act("admin", "set_phase", {"phase": "live"})
-    for n in ("Ana Roth", "Ben Ott", "Cem Kaya"):
-        app.act("admin", "admit", {"cup_id": cup, "name": n})
-    app.act("admin", "start_format", {"id": s.cups[cup].format_id})
-    m = s.matches[s.tables[1].match_id]
-    late = m.started_ts + 29 * 60 + 5      # 12 min a match: running long at 24, dropped at 29
-    app.sweep(now=late)
-    check(m.status == "live", "waits, unless the cup says otherwise")
-    app.act("admin", "update_cup", {"id": cup, "void_after_min": 5})
-    app.sweep(now=late)
-    check(m.status == "live", "and only where players enter their own results")
-    app.act("admin", "update_cup", {"id": cup, "player_scores": True})
-    app.sweep(now=m.started_ts + 28 * 60)
-    check(m.status == "live", "not before its time")
-    pid = next(p for p in m.side_a)
-    who = s.players[pid].person_id
-    out = play.claim(app, {"person_id": who, "games": [[11, 5], [11, 5]]})
-    app.sweep(now=late)
-    check(m.status == "live" and out["status"] == "sent",
-          "a result waiting for the other side is the wait's to settle, never dropped")
-    app.act("system", "score_withdraw", {"person_id": who, "claim_id": out["id"]})
-    app.sweep(now=late)
-    check(m.status == "void" and not s.done_matches(),
-          "nobody saying anything: dropped, and nothing counts")
-    check(s.tables[1].match_id and s.tables[1].match_id != m.id,
-          "the table goes to the next match")
-    shutil.rmtree(d)
-
-    app, d = fresh()
-    s = app.store
-    (cup,) = pool_event(app, kind="swiss", config={"rounds": 3})
-    app.act("admin", "set_phase", {"phase": "live"})
-    for n in ("Ana Roth", "Ben Ott"):
+    for n in ("Ana Roth", "Ben Ott", "Cem Kaya", "Dora Lenz"):
         app.act("admin", "admit", {"cup_id": cup, "name": n})
     app.act("admin", "update_cup", {"id": cup, "player_scores": True, "void_after_min": 5})
     app.act("admin", "start_format", {"id": s.cups[cup].format_id})
-    m = next(x for x in s.matches.values() if x.status == "live")
-    app.sweep(now=m.started_ts + 3 * 3600)
-    check(m.status == "live", "a drawn fixture is never dropped: it would only have to be played again")
+    m = s.matches[s.tables[1].match_id]
+    real = s.clock
+    late = m.started_ts + 3 * 3600
+    app.sweep(now=late)
+    check(m.status == "live", "hours past running long, even with the old drop setting: still on its table")
+    who = lambda pid: s.players[pid].person_id
+    a = who(next(iter(m.side_a)))
+    check(_raises(lambda: play.not_played(app, {"person_id": a})), "'not played' only once it has run long")
+    from tt import board
+    up = board.cup_board(s, s.cup_key(s.formats[m.format_id]), app)["up"]
+    nxt = next(r for r in up if r.get("on_deck"))
+    waiting = who(s.entrants[nxt["entrants"][0]].player_ids[0])
+    check(_raises(lambda: play.table_free(app, {"person_id": waiting, "table": 1})), "nor 'the table looks empty'")
+    t_late = m.started_ts + 3 * 3600
+    s.clock = lambda: t_late
+    st = app.state("public")
+    row = st["board"][0]["playing"][0]
+    check(not row["entered"] and st["board"][0]["overdue_after"] < 3 * 3600, "the phones can see it has run long with nothing entered")
+    out = play.claim(app, {"person_id": a, "games": [[11, 5], [11, 5]]})
+    check(_raises(lambda: play.not_played(app, {"person_id": a})), "a result waiting for an answer is never thrown away")
+    check(_raises(lambda: play.table_free(app, {"person_id": waiting, "table": 1})), "not from the next in line either")
+    app.act("system", "score_withdraw", {"person_id": a, "claim_id": out["id"]})
+    check(_raises(lambda: play.table_free(app, {"person_id": who(m.side_b[0]), "table": 1})),
+          "only the entry next up may free it")
+    play.table_free(app, {"person_id": waiting, "table": 1})
+    check(m.status == "void" and not s.done_matches(), "the next in line frees it: nothing counts")
+    m2 = s.matches[s.tables[1].match_id]
+    check(nxt["entrants"][0] in (m2.entrant_a, m2.entrant_b), "and they are the ones seated")
+    t_late2 = m2.started_ts + 3 * 3600
+    s.clock = lambda: t_late2
+    p2 = who(next(iter(m2.side_a)))
+    play.not_played(app, {"person_id": p2})
+    check(m2.status == "void" and not s.done_matches(), "'not played': one side is enough, nothing counts")
+    s.clock = real
     shutil.rmtree(d)
 
 
@@ -4281,7 +4289,7 @@ if __name__ == "__main__":
     test_resting_and_put_back()
     test_a_reset_draw_leaves_no_old_bracket()
     test_the_board_shows_the_next_pairing()
-    test_open_play_drops_a_match_nobody_entered()
+    test_the_clock_asks_and_never_decides()
     test_what_a_phone_may_do_follows_its_cup()
     test_the_old_event_switch_moves_onto_the_cups()
     test_phones_check_in_and_come_and_go()

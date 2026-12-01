@@ -30,18 +30,19 @@ doubles can run themselves while the singles have a desk:
   however long that takes. With a time set, a result nobody contradicts is
   written once the time is up, so a table never stays blocked by somebody
   without a phone.
-- **Nothing entered and running long** (open play only, under the cup's
-  row). When nobody entered anything at all, *Waits* leaves the table to the
-  organisers. With *after 5* or *10 min*, a match still on its table
-  that long after it started running long (below) is dropped, as if put
-  back: nothing counts, the table is free, and both sides are back in the
-  line (`tt/play.py` `drop_unentered`). A table tennis match has no draw to
-  record instead. With matches taking 12 minutes tonight, *5 min* drops one
-  at 29 minutes. A report waiting for an answer, or two that disagree, is
-  never dropped.
+- **Nothing entered and running long.** The clock never decides (round
+  2): no match is dropped by itself. Once a match has run long
+  (`board.overdue_after`, twice the evening's match time, at least ten
+  minutes more) with nothing entered, its players' phones ask *Seid ihr
+  fertig?* — *Ergebnis eintragen*, *Wir spielen noch* (asks again in ten
+  minutes), or *Nicht gespielt* (asked once more; one side is enough; it
+  never counts, both are back in the line). The entry first in line sees
+  *Tisch 3 sieht leer aus?* and may free that table (asked once more): for
+  players who finished and walked off. A result waiting for an answer is
+  never touched. (`void_after_min` is still stored on old cups, unused.)
 
 The settings live on the cup (`Cup.self_checkin`, `player_scores`,
-`score_auto_min`, `void_after_min`), so they carry over with the cup to the next event, and
+`score_auto_min`), so they carry over with the cup to the next event, and
 the new-event wizard keeps them. This table is the only place they are set.
 An event from before had one switch for the whole evening: on the first
 start it is copied onto every cup that never said, and the event's own goes

@@ -194,7 +194,6 @@ class App:
             try:
                 now = now or s.clock()
                 wrote = play.sweep(self, now)
-                wrote = play.drop_unentered(self, now) or wrote
                 dispatch.tick(s)
             finally:
                 s.actor = "system"
@@ -1862,6 +1861,12 @@ class App:
     def op_leave_now(self, p):
         return play.leave_now(self, p)
 
+    def op_not_played(self, p):
+        return play.not_played(self, p)
+
+    def op_table_free(self, p):
+        return play.table_free(self, p)
+
     def op_score_fix(self, p):
         return play.fix(self, p)
 
@@ -3347,7 +3352,7 @@ OP_LEVEL = {
     "admit": 2, "add_registration": 2, "remove_entrant": 2, "remove_entrants": 2, "update_person": 2, "remove_person": 2, "add_from_directory": 2,
     "tg_connect": 2, "tg_disconnect": 2, "tg_send": 2, "tg_door_link": 2, "tg_read": 2,
     "tg_register": 3, "tg_join": 3, "self_join": 3, "tg_attach": 3, "tg_link": 3, "tg_detach": 3, "tg_rsvp": 3,
-    "score_claim": 3, "score_answer": 3, "score_withdraw": 3, "no_show": 3, "leave_now": 3, "checkin": 3,
+    "score_claim": 3, "score_answer": 3, "score_withdraw": 3, "no_show": 3, "leave_now": 3, "not_played": 3, "table_free": 3, "checkin": 3,
     "score_fix": 3, "claim_dismiss": 1,
     "leave_list": 3, "release_no_shows": 2, "challenge": 3, "challenge_answer": 3, "ref_challenge": 1, "ref_challenge_cancel": 1, "to_waitlist": 2, "take_in": 2,
 }
@@ -4056,6 +4061,12 @@ def phone(app, key, op, d, post, origin="", code=""):
     elif op == "withdraw_claim":
         r = app.act("system", "score_withdraw", {"person_id": pid, "claim_id": d.get("id")}, actor="phone")
         toast = "withdrawn" if r["withdrawn"] else "gone"
+    elif op == "not_played":
+        app.act("system", "not_played", {"person_id": pid}, actor="phone")
+        toast = "not_played"
+    elif op == "table_free":
+        app.act("system", "table_free", {"person_id": pid, "table": d.get("table")}, actor="phone")
+        toast = "table_free"
     elif op == "leave_now":
         r = app.act("system", "leave_now", {"person_id": pid}, actor="phone")
         out["other"] = r["other"]

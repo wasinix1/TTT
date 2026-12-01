@@ -703,13 +703,9 @@ function playersNote(t) {
   const b = (S.board || []).find(x => (x.cup_id || '') === (m.cup_id || ''));
   const age = m.started_ts ? Date.now() / 1000 - m.started_ts : 0;
   if (b && b.overdue_after && age > b.overdue_after && !(r && r.state === 'open')) {
-    // open play drops it a while later if still nobody says anything (tt/play.py)
-    const f = (S.formats || []).find(x => x.id === m.format_id);
-    const cup = S.cups.find(c => c.id === m.cup_id);
-    const drop = !r && f && f.kind === 'open_play' && cupRule(cup, 'player_scores')
-      ? +cupRule(cup, 'void_after_min') || 0 : 0;
-    out.push(`<div class="warn2">Running long — ${Math.round(age / 60)} min. Finished with nobody entering it?${
-      drop ? ` If nothing is entered, it’s dropped at ${hhmm(m.started_ts + b.overdue_after + drop * 60)}.` : ''}</div>`);
+    // the clock only asks (round 2): the players' phones ask "Seid ihr
+    // fertig?", the next in line may say the table looks empty
+    out.push(`<div class="warn2">Running long — ${Math.round(age / 60)} min. The players have been asked whether they're done.</div>`);
   }
   return out.join('');
 }
@@ -2179,13 +2175,7 @@ function selfRunSection() {
     const id = c ? c.id : '', sc = rule(c, 'player_scores'), auto = +rule(c, 'score_auto_min') || 0;
     const box = (k, on) => `<label class="pick"${c && c[k] == null ? ' title="Not set for this cup — the default"' : ''}>
       <input type="checkbox" data-cuprule="${k}" data-cup="${esc(id)}" ${on ? 'checked' : ''}></label>`;
-    // open play only: a match nobody entered anything for, once it runs long
     const f = c && (S.formats || []).find(x => x.id === c.format_id);
-    const drop = +rule(c, 'void_after_min') || 0;
-    const none = f && f.kind === 'open_play' ? `
-      <span class="sub" style="grid-column:1/4">Nothing entered and running long: dropped</span>
-      <select data-cuprule="void_after_min" data-cup="${esc(id)}" ${sc ? '' : 'disabled'}>${[0, 5, 10].map(n =>
-        `<option value="${n}" ${n === drop ? 'selected' : ''}>${n ? 'after ' + n + ' min' : 'waits'}</option>`).join('')}</select>` : '';
     // a cup with a limit: how long an entry from home holds its place
     // after the start, before the waiting list gets it (plan 1b)
     const hold = c && c.max_entrants ? (c.hold_min == null ? 0 : +c.hold_min) : null;
@@ -2205,7 +2195,7 @@ function selfRunSection() {
       ${c ? box('self_checkin', rule(c, 'self_checkin')) : '<span class="sub">—</span>'}
       ${box('player_scores', sc)}
       <select data-cuprule="score_auto_min" data-cup="${esc(id)}" ${sc ? '' : 'disabled'}>${[0, 2, 3, 5, 10].map(n =>
-        `<option value="${n}" ${n === auto ? 'selected' : ''}>${n ? 'after ' + n + ' min' : 'waits'}</option>`).join('')}</select>${none}${ch}${held}</div>`;
+        `<option value="${n}" ${n === auto ? 'selected' : ''}>${n ? 'after ' + n + ' min' : 'waits'}</option>`).join('')}</select>${ch}${held}</div>`;
   };
   return sblock('Players on their own',
     'Per cup: whether people check themselves in from their phone, enter their own results, and how long a result nobody answers waits.',

@@ -124,11 +124,6 @@ def rules_for(store, person_id):
             "scores": any(store.cup_rule(c, "player_scores") for c in cups),
             "breaks": [e.id for e in ents if store.cup_rule(e.cup_id, "self_checkin")],
             "auto_min": max([int(store.cup_rule(c, "score_auto_min") or 0) for c in cups] or [0]),
-            # open play drops a match nobody entered anything for
-            "drop": any(f is not None and f.kind == "open_play"
-                        and store.cup_rule(store.cup_of_format(f), "player_scores")
-                        and store.cup_rule(store.cup_of_format(f), "void_after_min")
-                        for f in fmts),
             "queue": any(f is not None and f.uses_queue() for f in fmts),
             "open_play": any(f is not None and f.kind == "open_play" for f in fmts),
             # in anything tonight at all, so the phone has something to explain
@@ -506,6 +501,61 @@ def no_show(app, p):
     return {"rested": [s.entrant_name(e) for e in gone]}
 
 
+def _overdue(app, m):
+    """Whether this match has run long enough for the phones to ask
+    (board.overdue_after) and nobody has entered a result."""
+    from . import board
+    s = app.store
+    f = s.formats.get(m.format_id)
+    if not (m and m.status == "live" and m.started_ts and f):
+        return False
+    return (s.clock() - m.started_ts >= board.overdue_after(s, s.cup_key(f))
+            and not s.open_claims(m))
+
+
+def not_played(app, p):
+    """"Seid ihr fertig?" — "Nicht gespielt" (round 2): the clock asked, one
+    side answers. The match never counts and both sides go back into the
+    line as usual. Only once it has run long and nothing is entered."""
+    s = app.store
+    m, side = live_match(s, p["person_id"])
+    if not m:
+        raise ValueError("Ihr steht gerade an keinem Tisch.")
+    if not s.match_rule(m, "player_scores"):
+        raise ValueError("Sag das hier bitte am Eingang.")
+    if not _overdue(app, m):
+        raise ValueError("Tragt das Ergebnis ein — oder sagt am Eingang Bescheid.")
+    app.op_put_back({"match_id": m.id, "front": False})
+    return {"ok": True}
+
+
+def table_free(app, p):
+    """"Tisch sieht leer aus?" (round 2): the entry next up in a cup may free
+    a table of that cup that has run long with nothing entered — players
+    who finished and walked off without a word. The match never counts;
+    the table goes to whoever is next, them first."""
+    from . import board
+    s = app.store
+    t = s.tables.get(int(p.get("table") or 0))
+    m = s.matches.get(t.match_id) if t and t.match_id else None
+    if not m or m.status != "live":
+        raise ValueError("Auf diesem Tisch läuft nichts mehr.")
+    if not s.match_rule(m, "player_scores"):
+        raise ValueError("Sag das hier bitte am Eingang.")
+    key = s.cup_key(s.formats.get(m.format_id))
+    mine = {e.id for e in entrants_of(s, p["person_id"]) if e.active}
+    up = board.cup_board_cached(s, key, app)["up"]
+    # next up: called the moment a table frees, or simply first in line
+    # (a table that has run long throws the board's estimate off)
+    if not any((r.get("on_deck") or r.get("position") == 1) and mine & set(r.get("entrants") or [])
+               for r in up):
+        raise ValueError("Das geht nur, wenn ihr als Nächstes dran seid.")
+    if not _overdue(app, m):
+        raise ValueError("Dort wird wohl noch gespielt.")
+    app.op_put_back({"match_id": m.id, "front": False})
+    return {"table": t.number}
+
+
 def leave_now(app, p):
     """"Ich muss jetzt weg" from a table (round 2): the match never counts,
     the table goes to whoever is next, the other side is first in line —
@@ -532,38 +582,6 @@ def leave_now(app, p):
             s.append("rest_set", {"entrant_id": eid, "resting": True})
     app.op_put_back({"match_id": m.id, "front": False})
     return {"other": [s.entrant_name(e) for e in stayed]}
-
-
-def drop_unentered(app, now):
-    """Open play's backup for a result nobody entered at all: a match still
-    on its table `void_after_min` minutes after it started running long
-    (board.overdue_after) is dropped, as if put back. Nothing counts, the
-    table is free, and both sides are back in the line. Only where players
-    enter their own results, and never over somebody's word: a report
-    waiting for an answer is the wait's to settle, and a disagreement is
-    the organisers'. A table tennis match has no draw to record instead."""
-    from . import board
-    s = app.store
-    dropped = False
-    for t in list(s.tables.values()):
-        m = s.matches.get(t.match_id) if t.match_id else None
-        if not m or m.status != "live" or not m.started_ts:
-            continue
-        f = s.formats.get(m.format_id)
-        if not f or f.kind != "open_play":
-            continue
-        cup = s.cup_of_format(f)
-        wait = int(s.cup_rule(cup, "void_after_min") or 0)
-        if not wait or not s.cup_rule(cup, "player_scores"):
-            continue
-        if any(c["match_id"] == m.id and c["qseq"] == m.queued_seq
-               and c["state"] in ("open", "disputed") for c in s.claims.values()):
-            continue
-        if now - m.started_ts < board.overdue_after(s, s.cup_key(f)) + wait * 60:
-            continue
-        s.append("match_void", {"match_id": m.id, "why": "nothing entered"})
-        dropped = True
-    return dropped
 
 
 def sweep(app, now):

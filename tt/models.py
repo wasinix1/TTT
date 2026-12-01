@@ -190,7 +190,7 @@ class Cup:
     player_scores: Optional[bool] = None
     score_auto_min: Optional[int] = None
     # open play: minutes past "running long" after which a match nobody
-    # entered anything for is dropped (tt/play.py drop_unentered); 0 waits
+    # kept only so older events load: the clock no longer drops a match (round 2: it asks)
     void_after_min: Optional[int] = None
     # How long past the event's start an entry made ahead holds its place
     # (docs/plan-door-challenge-friction.md 1b). Once it is up, every entry

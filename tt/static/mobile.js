@@ -114,6 +114,11 @@ const STR = {
     lvGo: () => 'We have to go now', lvH: () => 'You have to go now?',
     lvQ: (o) => `The match is called off and doesn’t count. ${o} play next; you’re on a break.`,
     lvYes: () => 'Yes, we have to go', lvNo: 'Never mind',
+    dqH: () => 'Are you done?', dqP: m => `This match has been going for ${m} minutes and nothing is entered yet.`,
+    dqStill: () => 'Still playing', npGo: 'Not played', npH: 'Not played?',
+    npQ: () => 'The match doesn’t count, and both sides are back in the line.', npYes: 'Yes, not played',
+    tfH: t => `${t} looks empty?`, tfP: m => `A match there has been going for ${m} minutes with nothing entered. If nobody is playing there any more, free the table — then you’re on.`,
+    tfGo: t => `${t} is empty`, tfSure: 'Really empty?', tfQ: 'Anyone still playing there loses their match — it won’t count.', tfYes: t => `Yes, ${t} is empty`,
     pause: 'Break', back: 'I’m back', leave: 'I’m going home', stay: 'Still here',
     leaveQ: 'Going home? Your open matches go to your opponents as walkovers.',
     evening: 'Your evening', stillToPlay: 'Still to play', w: 'W', l: 'L',
@@ -211,7 +216,6 @@ const STR = {
     g4: ['Stepping away? Tap Break', 'So nobody waits for you, and I’m back when you return. Leaving? Tap I’m going home.'],
     g5: ['Opponent not there after 3 minutes?', 'Tap “Opponent not here?” and you go back in the line.'],
     g6: ['Wrong result? Fix it within 30 minutes', 'The other side confirms the correction.'],
-    gDrop: ['Nobody entered a result?', 'A match that runs far too long is dropped: it doesn’t count, and you’re both back in the line.'],
     gBal: ['Matches even out', 'As the evening goes on, you mostly play people at your level tonight.'],
     gCh: ['Challenge somebody', 'Under Challenge, pick who you want to play next. Once they accept, you meet as soon as one of you is next in line — nobody skips the queue.'],
     // correcting your last result
@@ -230,7 +234,7 @@ const STR = {
          fix_same: 'That’s what was entered', fix_sent: 'Sent — the other side confirms', fix_agreed: 'Corrected ✓',
          fix_disputed: 'That doesn’t match theirs — tell the organisers', rest_on: 'On a break — you won’t be called', rest_off: 'Welcome back — you’re in the line', leave_on: 'Signed out — safe home', leave_off: 'Glad you’re still here',
          sent: 'Sent — the other side confirms', agreed: 'Entered ✓', disputed: 'That doesn’t match — enter it again, both of you',
-         stale: 'Already entered', gone: 'Already settled', withdrawn: 'Taken back', no_show: 'Table freed', leave_now: 'Called off — you’re on a break', rest_after_on: 'Break after this match ✓', rest_after_off: 'No break after all', in: 'You’re in ✓',
+         stale: 'Already entered', gone: 'Already settled', withdrawn: 'Taken back', no_show: 'Table freed', leave_now: 'Called off — you’re on a break', not_played: 'Doesn’t count — you’re back in the line', table_free: 'Table freed — you’re on next', rest_after_on: 'Break after this match ✓', rest_after_off: 'No break after all', in: 'You’re in ✓',
          waiting: 'Looking for a partner — we’ll let you know',
          waitlist: 'Full — you’re on the waiting list', unwait: 'Off the waiting list',
          challenge_open: 'Challenge sent — they have 10 minutes', challenge_accepted: 'Accepted ⚔️',
@@ -293,6 +297,11 @@ const STR = {
     lvGo: pl => pl ? 'Wir müssen jetzt weg' : 'Ich muss jetzt weg', lvH: pl => pl ? 'Ihr müsst jetzt weg?' : 'Du musst jetzt weg?',
     lvQ: (o, pl) => `Das Spiel wird abgebrochen und zählt nicht. ${o} ${/ & /.test(o) ? 'sind' : 'ist'} als Nächstes dran, ${pl ? 'ihr habt' : 'du hast'} Pause.`,
     lvYes: pl => pl ? 'Ja, wir müssen weg' : 'Ja, ich muss weg', lvNo: 'Doch nicht',
+    dqH: pl => pl ? 'Seid ihr fertig?' : 'Bist du fertig?', dqP: m => `Das Spiel läuft schon ${m} Minuten, und noch ist nichts eingetragen.`,
+    dqStill: pl => pl ? 'Wir spielen noch' : 'Ich spiele noch', npGo: 'Nicht gespielt', npH: 'Nicht gespielt?',
+    npQ: pl => `Das Spiel zählt nicht, und ${pl ? 'ihr seid' : 'du bist'} wieder in der Reihe — die andere Seite auch.`, npYes: 'Ja, nicht gespielt',
+    tfH: t => `${t} sieht leer aus?`, tfP: (m, pl) => `Dort läuft seit ${m} Minuten ein Spiel, und nichts ist eingetragen. Spielt dort niemand mehr, ${pl ? 'gebt' : 'gib'} den Tisch frei — dann geht es los.`,
+    tfGo: t => `${t} ist leer`, tfSure: 'Wirklich leer?', tfQ: 'Wer dort noch spielt, verliert sein Spiel — es zählt nicht.', tfYes: t => `Ja, ${t} ist leer`,
     pause: 'Pause', back: 'Ich bin wieder da', leave: 'Ich gehe heim', stay: 'Doch noch da',
     leaveQ: 'Gehst du für heute? Deine offenen Spiele gehen dann kampflos an deine Gegner:innen.',
     evening: 'Dein Abend', stillToPlay: 'Noch zu spielen', w: 'S', l: 'N',
@@ -376,7 +385,6 @@ const STR = {
     g4: ['Kurz weg? Tipp Pause', 'Damit niemand auf dich wartet, und „Ich bin wieder da“, wenn du zurück bist. Gehst du? Tipp „Ich gehe heim“.'],
     g5: ['Gegenseite nach 3 Minuten nicht da?', 'Tipp „Gegenseite nicht da?“ — du bist wieder in der Reihe.'],
     g6: ['Falsch eingetragen? 30 Minuten zum Korrigieren', 'Die andere Seite bestätigt die Korrektur.'],
-    gDrop: ['Niemand trägt etwas ein?', 'Läuft ein Spiel viel zu lange, wird es gestrichen: Es zählt nicht, und ihr seid beide wieder in der Reihe.'],
     gBal: ['Ausgeglichene Spiele', 'Im Lauf des Abends spielst du meist gegen Leute auf deinem Niveau.'],
     gCh: ['Fordern', 'Unter „Fordern“ suchst du aus, gegen wen ihr als Nächstes spielen wollt. Nehmen sie an, spielt ihr, sobald einer von euch dran ist — niemand überholt die Reihe.'],
     fixLink: o => `Falsches Ergebnis gegen ${o}?`, fixH: 'Ergebnis korrigieren', fixNote: o => `${o} ${/ & /.test(o) ? 'bestätigen' : 'bestätigt'} die Korrektur — dann wird es geändert.`,
@@ -393,7 +401,7 @@ const STR = {
          fix_same: 'So ist es schon eingetragen', fix_sent: 'Gesendet — die andere Seite bestätigt', fix_agreed: 'Korrigiert ✓',
          fix_disputed: 'Passt nicht zur anderen Seite — sag der Orga Bescheid', rest_on: 'Pause — wir rufen dich nicht auf', rest_off: 'Willkommen zurück', leave_on: 'Gute Heimfahrt!', leave_off: 'Schön, dass du noch da bist',
          sent: 'Gesendet — die andere Seite bestätigt', agreed: 'Eingetragen ✓', disputed: 'Passt nicht zusammen — tragt es beide nochmal ein',
-         stale: 'Schon eingetragen', gone: 'Schon erledigt', withdrawn: 'Zurückgezogen', no_show: 'Tisch frei', leave_now: 'Abgebrochen — ihr habt Pause', rest_after_on: 'Nach diesem Spiel: Pause ✓', rest_after_off: 'Doch keine Pause', in: 'Du bist dabei ✓',
+         stale: 'Schon eingetragen', gone: 'Schon erledigt', withdrawn: 'Zurückgezogen', no_show: 'Tisch frei', leave_now: 'Abgebrochen — ihr habt Pause', not_played: 'Zählt nicht — ihr seid wieder in der Reihe', table_free: 'Tisch frei — gleich geht es los', rest_after_on: 'Nach diesem Spiel: Pause ✓', rest_after_off: 'Doch keine Pause', in: 'Du bist dabei ✓',
          waiting: 'Partner:in gesucht — wir sagen Bescheid' ,
          waitlist: 'Voll — ihr steht auf der Warteliste', unwait: 'Von der Warteliste genommen',
          challenge_open: 'Gefordert — sie haben 10 Minuten', challenge_accepted: 'Angenommen ⚔️',
@@ -1143,8 +1151,7 @@ function guideSteps() {
           r.scores ? ['g3:' + (r.auto_min || 0), L.g3(r.auto_min), 'gsAfter'] : ['g3desk', L.g3desk, 'gsAfter'],
           r.scores && ['g6', L.g6, 'gsAfter'],
           own && !r.open_play && ['g4', L.g4, 'gsIf'],
-          r.queue && r.scores && ['g5', L.g5, 'gsIf'],
-          r.drop && ['gDrop', L.gDrop, 'gsIf']].filter(Boolean);
+          r.queue && r.scores && ['g5', L.g5, 'gsIf']].filter(Boolean);
 }
 function guideSeen() {
   const seen = store.get(GUIDE_KEY());
@@ -1255,7 +1262,53 @@ function away(v, x, entered) {
     entered ? '' : `<button class="link" data-act="leave-ask" data-eid="${esc(x.eid)}">${esc(L.lvGo(pl))}</button>`}</div>`;
 }
 
+/* The clock only asks (round 2). A match that has run long with nothing
+   entered: its players are asked whether they are done; the entry next up
+   may free a table of their cup that looks empty. Nothing happens unless
+   somebody answers. */
+const SNOOZE = 10 * 60;
+const longFor = (b, r) => !!(b && b.overdue_after && r && r.started_ts && !r.entered
+  && Date.now() / 1000 + skew - r.started_ts > b.overdue_after);
+function doneQ(x) {
+  const b = boardFor(x.cup_id);
+  const r = b && (b.playing || []).find(p => p.id === x.match);
+  if (!longFor(b, r)) return '';
+  const until = +(store.get('ttt_snooze_' + x.match) || 0);
+  if (until > Date.now() / 1000) return '';
+  const me = (S.entrants || []).find(e => e.id === x.eid);
+  const pl = !!me && me.player_ids.length > 1;
+  const min = Math.round((Date.now() / 1000 + skew - r.started_ts) / 60);
+  if (ui.npAsk === x.match) return `<div class="leaveq"><b>${esc(L.npH)}</b><p>${esc(L.npQ(pl))}</p>
+      <div class="acts"><button class="btn red wide" data-act="not-played">${esc(L.npYes)}</button>
+        <button class="btn ghost" data-act="np-ask" data-m="">${esc(L.lvNo)}</button></div></div>`;
+  return `<div class="leaveq done"><b>${esc(L.dqH(pl))}</b><p>${esc(L.dqP(min))}</p>
+      <div class="acts"><button class="btn red wide" data-act="pad">${esc(L.report)}</button></div>
+      <div class="away"><button class="link" data-act="snooze" data-m="${esc(x.match)}">${esc(L.dqStill(pl))}</button>
+        <button class="link" data-act="np-ask" data-m="${esc(x.match)}">${esc(L.npGo)}</button></div></div>`;
+}
+function emptyQ(x) {
+  if (!x.on_deck && x.position !== 1) return '';
+  const b = boardFor(x.cup_id);
+  const r = b && (b.playing || []).find(p => longFor(b, p));
+  if (!r) return '';
+  const t = S.tables.find(t => t.number === r.table);
+  const name = t ? tableName(t) : L.table1(r.table);
+  const min = Math.round((Date.now() / 1000 + skew - r.started_ts) / 60);
+  const me = (S.entrants || []).find(e => e.id === x.eid);
+  const pl = !!me && me.player_ids.length > 1;
+  if (ui.tfAsk === r.table) return `<div class="leaveq"><b>${esc(L.tfSure)}</b><p>${esc(L.tfQ)}</p>
+      <div class="acts"><button class="btn red wide" data-act="table-free" data-t="${r.table}">${esc(L.tfYes(name))}</button>
+        <button class="btn ghost" data-act="tf-ask" data-t="">${esc(L.lvNo)}</button></div></div>`;
+  return `<div class="leaveq done"><b>${esc(L.tfH(name))}</b><p>${esc(L.tfP(min, pl))}</p>
+      <div class="acts"><button class="btn ghost" data-act="tf-ask" data-t="${r.table}">${esc(L.tfGo(name))}</button></div></div>`;
+}
+
 function actionButtons(v, x, offer) {
+  if (x.state === 'playing' && v.scores) {
+    const q = doneQ(x);
+    if (q) return q + offer;
+  }
+  if ((x.state === 'waiting' || x.state === 'drawn') && (v.rules || {}).scores) offer = emptyQ(x) + offer;
   if (x.state === 'playing') {
     // the other side never came: offered once they have had time to
     const after = (v.no_show_after || 180), now = Date.now() / 1000 + skew;
@@ -2470,6 +2523,11 @@ document.addEventListener('click', async e => {
   if (a === 'appeal') { buzz('light'); return openPad(d.m); }
   if (a === 'unconf-ok') { store.set(SEEN_KEY(), [...new Set([...(store.get(SEEN_KEY()) || []), d.m])]); return render(); }
   if (a === 'ch-to') return void act('challenge', { to: d.to });
+  if (a === 'snooze') { store.set('ttt_snooze_' + d.m, Date.now() / 1000 + SNOOZE); return render(); }
+  if (a === 'np-ask') { ui.npAsk = d.m || null; return render(); }
+  if (a === 'not-played') { ui.npAsk = null; return void act('not_played', {}); }
+  if (a === 'tf-ask') { ui.tfAsk = d.t ? +d.t : null; return render(); }
+  if (a === 'table-free') { ui.tfAsk = null; return void act('table_free', { table: +d.t }); }
   if (a === 'leave-ask') { ui.leaveAsk = d.eid || null; return render(); }
   if (a === 'leave-now') { ui.leaveAsk = null; return void act('leave_now', {}); }
   if (a === 'chs-open') return void openChs(d.eid);
