@@ -740,25 +740,29 @@ class OpenPlay(Format):
                 return 1e9
             return w_rematch * meets.get(frozenset((a.entrant_id, b.entrant_id)), 0)
 
+        # Fordern (round 2): an accepted challenge is one place in the line,
+        # the place of whichever of the two is further back. Neither is
+        # paired with anybody else meanwhile; everybody waiting moves up as
+        # tables are seated, and so does that place. Seated when it is the
+        # front of the line and both are free. No tolerance and no rematch
+        # penalty: they asked for this opponent.
+        # one side on a break: nobody is held for them meanwhile
+        ch = {c: (x, y) for c, (x, y) in self.challenge_pairs(store).items()
+              if x not in store.opted_out and y not in store.opted_out}
+        held = {e for pair in ch.values() for e in pair}
+        pool = [q for q in entries if q.entrant_id not in held]
         # a team that has waited through at least one seating comes before a
         # team that only just finished (round 2)
-        found = anchor_pair(entries, dist, tol, penalty, prefer=lambda q: q.passes > 0,
-                            margin=float(self.config.get("waited_margin", 0.5)))
-        # Fordern (plan 2): an accepted challenge fixes the opponent, never
-        # the place in the line. It is seated when one of the two is where
-        # the anchor is — the longest waiter, or whoever is first to have
-        # anybody to play — and the other is free; otherwise the anchor
-        # plays as ever and the challenge waits for the next turn. No
-        # tolerance and no rematch penalty: they asked for this opponent.
-        ch = self.challenge_pairs(store)
+        found = anchor_pair(pool, dist, tol, penalty, prefer=lambda q: q.passes > 0,
+                            margin=float(self.config.get("waited_margin", 0.5))) if len(pool) >= 2 else None
         if ch:
             at = {q.entrant_id: i for i, q in enumerate(entries)}
-            upto = at[found[0].entrant_id] if found else -1
+            upto = at[found[0].entrant_id] if found else len(entries)
             best = None
             for cid, (x, y) in ch.items():
                 if x in at and y in at:
-                    i = min(at[x], at[y])
-                    if i <= upto and (best is None or i < best[0]):
+                    i = max(at[x], at[y])
+                    if i < upto and (best is None or i < best[0]):
                         best = (i, cid, x, y)
             if best:
                 _, cid, x, y = best

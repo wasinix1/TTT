@@ -20,6 +20,7 @@ function colsFor(n, multi) {
 function when(r) {
   const x = (r.elsewhere || [])[0];
   if (x) return `${x.name} spielt gerade${x.cup ? ' im ' + x.cup : ' woanders'}`;
+  if (r.after) return 'nach dem laufenden Spiel';
   if (r.blocked) return 'spielt noch';
   if (r.on_deck) return 'gleich';
   if (r.eta_min == null) return '';

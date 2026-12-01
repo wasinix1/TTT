@@ -326,9 +326,12 @@ on their own), one entry may challenge another to be its next opponent:
   side is asked on their phone, as a push with *Annehmen / Nein*, or in
   Telegram. Ten minutes without an answer is a no. *Always accepted* skips
   the question.
-- An accepted challenge fixes the opponent, never the place in the line: it
-  is seated when one of the two would be the next to play anyway and the
-  other is free. Otherwise both play as usual and the challenge waits.
+- An accepted challenge is one place in the line: the place of whichever
+  of the two is further back. It is one row on the wall and on both phones
+  ("A fordert B"), neither side is paired with anybody else meanwhile, and
+  it is played when that place is at the front. Nobody else is overtaken.
+  With one side still on a table, the other's row waits for them (*nach
+  dem laufenden Spiel*); with one side on a break, nobody is held.
 - One challenge per entry at a time, either way round; not the opponent you
   are playing right now, nor the one you just played. The challenger can call off an open one, either side an
   accepted one. Going home ends it. The wall marks it *fordert* / *Forderung*.

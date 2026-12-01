@@ -771,6 +771,52 @@ def test_not_the_team_on_the_table_with_you():
     shutil.rmtree(d)
 
 
+def test_a_challenge_has_its_place():
+    print("\n[round 2: an accepted challenge has one place in the line — the later team's]")
+    from tt import board as _b
+    app, d = fresh()
+    s = app.store
+    cup, teams = challenge_night(app, n=8, auto=True, tables=1)
+    key = {e: k for k, e in teams}
+    m = on_table(app)
+    line = lambda: [r for r in _b.cup_board(s, cup, app)["up"]]
+    up = line()
+    order = [e for r in up for e in r["entrants"]]
+    first, last = order[0], order[-1]
+    hall(app, key[first], "challenge", {"to": last})
+    up = line()
+    row = next(r for r in up if r.get("challenge"))
+    check(set(row["entrants"]) == {first, last} and row["position"] == len(up),
+          "one row for both, at the place of the team further back")
+    ahead = [e for r in up[:row["position"] - 1] for e in r["entrants"]]
+    check(first not in ahead and last not in ahead, "neither shows anywhere else in the line")
+    played = []
+    for _ in range(10):
+        finish(app, on_table(app))
+        mm = on_table(app)
+        played.append({mm.entrant_a, mm.entrant_b})
+        if mm.meta.get("challenge"):
+            break
+    check(played[-1] == {first, last}, "it is played when its place comes up")
+    check(all(first not in p for p in played[:-1]), "the team further ahead is paired with nobody else meanwhile")
+    check(all(x in {e for p in played[:-1] for e in p} for x in ahead), "everybody who was ahead of that place played first")
+    shutil.rmtree(d)
+    # one side still on a table: the other's row says whom they wait for
+    app, d = fresh()
+    s = app.store
+    cup, teams = challenge_night(app, n=6, auto=True, tables=1)
+    key = {e: k for k, e in teams}
+    m = on_table(app)
+    free = [e for _, e in teams if e not in (m.entrant_a, m.entrant_b)]
+    hall(app, key[free[0]], "challenge", {"to": m.entrant_a})
+    row = next(r for r in line() if r.get("challenge"))
+    check(row.get("after") and row["entrants"] == [free[0]] and row["blocked"],
+          "the other side still playing: the row waits for them, and says so")
+    hall(app, key[m.entrant_a], "rest", {"eid": m.entrant_a, "on": 1})
+    check(not any(r.get("challenge") for r in line()), "one side on a break: nobody is held for them")
+    shutil.rmtree(d)
+
+
 def test_challenges_do_not_starve():
     print("\n[2: with challenges flying, everybody still plays]")
     import random
@@ -984,6 +1030,7 @@ def run():
     test_challenges()
     test_challenge_at_the_referee()
     test_not_the_team_on_the_table_with_you()
+    test_a_challenge_has_its_place()
     test_challenge_silence_and_settings()
     test_challenges_do_not_starve()
     test_challenge_calls()
