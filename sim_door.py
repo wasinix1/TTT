@@ -95,7 +95,12 @@ def test_one_phone_per_team():
     check(ea in s.opted_out, "a break from the one phone rests the pair (after the match in hand)")
     hall(app, ka, "rest", {"eid": ea, "on": 0})
     check(ea not in s.opted_out, "and the same phone brings them back")
+    check(on_table(app) is None, "two pairs who just played each other are not seated again at once")
+    real = s.clock
+    s.clock = lambda: real() + 7 * 60
+    app.sweep()
     m = on_table(app)
+    check(m is not None, "but after the six-minute hold, with nobody else, they are")
     r = hall(app, kb, "score", {"games": [[11, 1], [11, 1]]})
     check(r["claim"]["status"] == "sent", "the partner's phone can report too")
     hall(app, ka, "leave", {"eid": ea, "on": 1})
@@ -317,6 +322,22 @@ def test_hold_time_lapses_no_shows():
     shutil.rmtree(d)
 
 
+def test_hold_time_is_off_by_default():
+    print("\n[1b: entries from home are held all evening unless the cup says otherwise]")
+    app, d = fresh()
+    s = app.store
+    cup = doubles_night(app, limit=2, phase="registration", start=False)
+    sign_up(app, cup, "Anna Alt", "Ben Berg")
+    s.event["starts_at"] = "2020-01-01T19:00"
+    app.act("admin", "set_phase", {"phase": "doors"})
+    real = s.clock
+    s.clock = lambda: real() + 3 * 3600
+    app.sweep()
+    s.clock = real
+    check(statuses(app, cup)["Anna Alt"] == "pending", "three hours in, a cup that never set a hold time lapses nobody")
+    shutil.rmtree(d)
+
+
 def test_late_doors_do_not_lapse_everybody():
     print("\n[1b: doors opened after the start: the hold time counts from the doors]")
     app, d = fresh()
@@ -324,6 +345,7 @@ def test_late_doors_do_not_lapse_everybody():
     cup = doubles_night(app, limit=2, phase="registration", start=False)
     a = sign_up(app, cup, "Anna Alt", "Ben Berg")
     s.event["starts_at"] = "2020-01-01T19:00"          # long started, doors held
+    app.act("admin", "update_cup", {"id": cup, "hold_min": 15})   # default is never
     app.act("admin", "set_phase", {"phase": "doors"})
     app.sweep()
     check(statuses(app, cup)["Anna Alt"] == "pending", "nobody lapses the moment the doors open late")
@@ -431,6 +453,15 @@ def sets_night(app, n_pairs=2, tables=1):
     return cup, keys
 
 
+def past_hold(app, minutes=7):
+    """Move the clock past the six-minute rematch hold and let the
+    dispatcher seat whoever was held back."""
+    s = app.store
+    base = s.clock()
+    s.clock = lambda: base + minutes * 60
+    app.sweep()
+
+
 def side_keys(app, keys):
     m = on_table(app)
     by = {e: k for k, e in keys}
@@ -455,6 +486,7 @@ def test_one_tap_result():
           "the other side tapping the same result from their side agrees it")
     check(is_sets(m.games) and score_line(m.games) == "2:1" and m.winner == "a",
           "stored as the result alone, read as 2:1, no points invented")
+    past_hold(app)                      # the same two pairs again: after the hold
     m2, ka, kb = side_keys(app, keys)
     check(raises(lambda: hall(app, ka, "score", {"sets": [2, 2]})), "2:2 is not a result")
     check(raises(lambda: hall(app, ka, "score", {"sets": [3, 0]})), "3:0 is not a best of 3")
@@ -472,6 +504,7 @@ def test_one_tap_result():
     pair_in(app2, cup2, "Cem Cat", "Dana Dorn")
     check(raises(lambda: hall(app2, k1, "score", {"sets": [2, 0]})), "a points cup refuses the result alone")
     # Telegram: the buttons and the text
+    past_hold(app, 14)                  # third time the same two: after the hold again
     kb_ = bot.sets_keyboard(on_table(app))
     check([b["text"] for row in kb_ for b in row] == ["2:0", "2:1", "1:2", "0:2"],
           "Telegram's table call carries the four results as buttons")
@@ -736,6 +769,58 @@ def test_challenge_calls():
     shutil.rmtree(d)
 
 
+# --------------------------------------------------------------- round 2: fairness
+
+def test_no_instant_rematch():
+    print("\n[fairness: two teams who just played wait for somebody else]")
+    app, d = fresh()
+    s = app.store
+    cup = doubles_night(app, tables=2)
+    teams = [pair_in(app, cup, f"T{i} Alt", f"U{i} Berg")[1] for i in range(4)]
+    f = s.formats[s.cups[cup].format_id]
+    check(f.warnings(s), "four teams on two tables: the console warns that rematches loom")
+    m1 = on_table(app, 1)
+    pair1 = {m1.entrant_a, m1.entrant_b}
+    finish(app, m1)
+    check(on_table(app, 1) is None, "the two who just finished are not seated against each other at once")
+    m2 = on_table(app, 2)
+    finish(app, m2)
+    new = {on_table(app, n) and frozenset((on_table(app, n).entrant_a, on_table(app, n).entrant_b)) for n in (1, 2)}
+    check(frozenset(pair1) not in new and all(x for x in new),
+          "once another table frees, the four mix: nobody plays the same team twice running")
+    for n in (1, 2):
+        finish(app, on_table(app, n))
+    shutil.rmtree(d)
+
+
+def test_taken_off_goes_to_the_front():
+    print("\n[fairness: a match the organisers take away puts both teams first in line]")
+    app, d = fresh()
+    s = app.store
+    cup = doubles_night(app, tables=1)
+    keys = {}
+    for i in range(5):
+        k, e, _ = pair_in(app, cup, f"T{i} Alt", f"U{i} Berg")
+        keys[e] = k
+    m = on_table(app)
+    pair = {m.entrant_a, m.entrant_b}
+    app.act("admin", "void_match", {"match_id": m.id})
+    m2 = on_table(app)
+    check({m2.entrant_a, m2.entrant_b} == pair, "voided by the organisers: the same two are next, ahead of everyone waiting")
+    # Opponent not here: only the side that waited goes first
+    real = s.clock
+    s.clock = lambda: real() + 4 * 60
+    me = m2.entrant_a
+    r = hall(app, keys[me], "no_show")
+    s.clock = real
+    check(m2.entrant_b in s.opted_out, "the side that never came is on a break")
+    q = sorted(s.queue, key=lambda q: (-q.passes, q.joined_seq))
+    m3 = on_table(app)
+    check(me in (m3.entrant_a, m3.entrant_b), "the side that waited at the table plays next")
+    check(not s.front, "and the absent side carries no head start into their return")
+    shutil.rmtree(d)
+
+
 def run():
     test_one_phone_per_team()
     test_the_cup_poster()
@@ -744,6 +829,7 @@ def run():
     test_open_play_moves_the_live_list_all_night()
     test_seekers_on_the_list()
     test_hold_time_lapses_no_shows()
+    test_hold_time_is_off_by_default()
     test_late_doors_do_not_lapse_everybody()
     test_the_desk_frees_and_overrides()
     test_replay_reproduces_the_lists()
@@ -755,6 +841,8 @@ def run():
     test_challenge_silence_and_settings()
     test_challenges_do_not_starve()
     test_challenge_calls()
+    test_no_instant_rematch()
+    test_taken_off_goes_to_the_front()
 
 
 if __name__ == "__main__":

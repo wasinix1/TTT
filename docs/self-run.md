@@ -203,6 +203,24 @@ A newer call replaces the older one on the lock screen.
   match (where they enter results). The QR code (if `segno` is installed) is
   the poster's, when the wall was opened from Links.
 
+## Fair turns (round 2)
+
+- **No instant rematch.** Two teams who just played each other are not
+  seated against each other again for 6 minutes (`rematch_hold_min` on the
+  draw). Another table usually finishes in that time and the field mixes;
+  if not, they are seated after the hold. The console warns when a cup has
+  so few teams for its tables (teams ≤ 2 × tables) that this will happen
+  often.
+- **Waiting teams first.** A team that just finished is picked as an
+  opponent only when no team that has been waiting is about as good a
+  match (`waited_margin`, 0.5). On simulated evenings this keeps pairings
+  as even as before and cuts "playing again straight away while others
+  wait" from about 18 times an evening to about 3.
+- **Taken off by the organisers = first in line.** A match the console
+  voids or puts back puts both teams at the front of the line. After
+  *Opponent not here?*, only the side that waited at the table goes first.
+- **Hold time** for entries from home is now *never* unless the cup says.
+
 ## A cup's own poster
 
 Links and the desk also print one poster per cup that players check into

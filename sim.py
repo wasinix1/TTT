@@ -2892,8 +2892,11 @@ def test_open_play_pairs_by_tonights_results():
         shutil.rmtree(d)
         return gap, played, rows, skill
 
-    on_gap, played, rows, skill = night(True)
-    off_gap, _, _, _ = night(False)
+    _, played, rows, skill = night(True)
+    # over five evenings rather than one: a single evening's draws swing the
+    # gap by more than the margin being tested
+    on_gap = sum(night(True, sd)[0] for sd in range(1, 6)) / 5
+    off_gap = sum(night(False, sd)[0] for sd in range(1, 6)) / 5
     print(f"   skill gap in the second half: {on_gap:.2f} by results, {off_gap:.2f} without")
     check(on_gap < off_gap - 0.6, "pairing by results brings people of a level together")
     check(min(played.values()) >= max(played.values()) - 6 and min(played.values()) > 0,

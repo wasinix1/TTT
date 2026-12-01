@@ -492,10 +492,17 @@ def no_show(app, p):
         raise ValueError("give them a couple of minutes to get to the table")
     other = "b" if side == "a" else "a"
     gone = side_entrants(s, m, other)
-    app.op_put_back({"match_id": m.id})
+    stayed = side_entrants(s, m, side)
+    # whoever waited at the table lost their match through no fault of
+    # theirs: next in line (round 2) — said before the table is freed, so
+    # the dispatcher that runs as it frees already knows
+    f = s.formats.get(m.format_id)
+    if stayed and f and f.uses_queue():
+        s.append("queue_front", {"entrant_ids": stayed})
     for eid in gone:
         if eid in s.entrants:
             s.append("rest_set", {"entrant_id": eid, "resting": True})
+    app.op_put_back({"match_id": m.id, "front": False})
     return {"rested": [s.entrant_name(e) for e in gone]}
 
 

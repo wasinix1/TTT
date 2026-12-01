@@ -183,8 +183,13 @@ class App:
             if self._promote():
                 self._relabel()
                 dispatch.tick(s)
+            # nothing on a table and no report open: still tick while people
+            # wait in a line, so a pair held back from an instant rematch is
+            # seated once the hold is over even if every table went quiet
             if not any(c["state"] == "open" for c in s.claims.values()) \
                     and not any(t.match_id for t in s.tables.values()):
+                if len(s.queue) >= 2:
+                    dispatch.tick(s)
                 return False
             try:
                 now = now or s.clock()
@@ -1581,7 +1586,23 @@ class App:
                 s.append("rest_set", {"entrant_id": eid, "resting": True})
 
     def op_void_match(self, p):
-        self.store.append("match_void", {"match_id": p["match_id"]})
+        s = self.store
+        m = s.matches.get(p["match_id"])
+        live = bool(m and m.status == "live")
+        s.append("match_void", {"match_id": p["match_id"]})
+        if live:
+            self._to_front(m)
+
+    def _to_front(self, m):
+        """A match the organisers took off its table: through no fault of
+        theirs, so both sides are next in their line (round 2)."""
+        s = self.store
+        f = s.formats.get(m.format_id)
+        if not f or not f.uses_queue():
+            return
+        ids = [x for x in (m.meta.get("queued") or []) + [m.entrant_a, m.entrant_b] if x]
+        if ids:
+            s.append("queue_front", {"entrant_ids": list(dict.fromkeys(ids))})
 
     def op_put_back(self, p):
         """Free the table and put this match back in the queue.
@@ -1612,6 +1633,8 @@ class App:
             return {"reseated": m.status == "live"}
         if f and not f.can_redispatch_pending():
             s.append("match_void", {"match_id": m.id})
+            if p.get("front", True):
+                self._to_front(m)
         else:
             s.append("match_defer", {"match_id": m.id})
         # Say what actually happened. When nobody else can use the table the

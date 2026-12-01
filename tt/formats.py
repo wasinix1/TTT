@@ -52,7 +52,7 @@ class Proposal:
 
 # ----------------------------------------------------------------- matching
 
-def anchor_pair(entries, dist, tol, penalty, closeness=None):
+def anchor_pair(entries, dist, tol, penalty, closeness=None, prefer=None, margin=0.0):
     """Pair the longest waiter with its best available opponent.
 
     Deliberately not a global optimum. Minimum-weight matching over the whole
@@ -72,7 +72,7 @@ def anchor_pair(entries, dist, tol, penalty, closeness=None):
     """
     for a in entries:
         limit = tol(a)
-        best, best_key = None, None
+        ok = []
         for b in entries:
             if b is a:
                 continue
@@ -80,11 +80,21 @@ def anchor_pair(entries, dist, tol, penalty, closeness=None):
             if cost > limit:
                 continue
             near = closeness(a, b) if closeness else ()
-            key = (cost, near, -b.passes, b.joined_seq)
-            if best_key is None or key < best_key:
-                best, best_key = b, key
-        if best is not None:
-            return a, best
+            ok.append(((cost, near, -b.passes, b.joined_seq), b))
+        if not ok:
+            continue
+        best = min(ok, key=lambda x: x[0])
+        # `prefer`: open play's "who has been waiting" (round 2). Among the
+        # opponents within `margin` of the best match, one that waited comes
+        # before one that only just finished; a just-finished team is still
+        # picked when it is clearly the closer match. Measured on simulated
+        # evenings: pairings stay as even as before, and somebody playing
+        # again straight away while others wait drops from ~18 to ~3.
+        if prefer:
+            waited = [x for x in ok if prefer(x[1]) and x[0][0] <= best[0][0] + margin]
+            if waited:
+                return a, min(waited, key=lambda x: x[0])[1]
+        return a, best[1]
     return None
 
 
@@ -721,10 +731,19 @@ class OpenPlay(Format):
                 return 99.0        # an idle table is worse than a mismatch
             return min(gap + (a.passes // widen) * step, cap)
 
+        hold = self.rematch_hold(store)
+
         def penalty(a, b):
+            # the two who just played each other wait for somebody else,
+            # however long the line has waited, until the hold is over
+            if frozenset((a.entrant_id, b.entrant_id)) in hold:
+                return 1e9
             return w_rematch * meets.get(frozenset((a.entrant_id, b.entrant_id)), 0)
 
-        found = anchor_pair(entries, dist, tol, penalty)
+        # a team that has waited through at least one seating comes before a
+        # team that only just finished (round 2)
+        found = anchor_pair(entries, dist, tol, penalty, prefer=lambda q: q.passes > 0,
+                            margin=float(self.config.get("waited_margin", 0.5)))
         # Fordern (plan 2): an accepted challenge fixes the opponent, never
         # the place in the line. It is seated when one of the two is where
         # the anchor is — the longest waiter, or whoever is first to have
@@ -756,6 +775,45 @@ class OpenPlay(Format):
             label="Open play", meta={"phase": "open"},
             scoring=self.scoring().to_dict(),
         ), entrants=[a.entrant_id, b.entrant_id])
+
+    # How long two teams who just played each other wait for somebody else
+    # before they are seated against each other again (round 2): long
+    # enough for another table to finish and mix the field, short enough
+    # that a table is not left empty all evening. Minutes, per draw.
+    REMATCH_HOLD_MIN = 6
+
+    def rematch_hold(self, store, now=None):
+        """Pairs that may not be seated again yet: both played each other in
+        their last match, and it finished less than the hold ago."""
+        hold = 60 * float(self.config.get("rematch_hold_min", self.REMATCH_HOLD_MIN))
+        if hold <= 0:
+            return set()
+        now = store.clock() if now is None else now
+        last = {}
+        for m in store.matches.values():
+            if m.format_id != self.id or m.status != "done" or not m.done_ts:
+                continue
+            for e, o in ((m.entrant_a, m.entrant_b), (m.entrant_b, m.entrant_a)):
+                if e and (e not in last or last[e][1] < m.done_ts):
+                    last[e] = (o, m.done_ts)
+        return {frozenset((e, o)) for e, (o, ts) in last.items()
+                if o and last.get(o, (None,))[0] == e and now - ts < hold}
+
+    def warnings(self, store):
+        """Too few teams for the tables: when a table frees, the only free
+        teams are often the two who just finished."""
+        cup = store.cup_of_format(self)
+        if self.mode() == "scramble" or not cup:
+            return []
+        teams = len(store.cup_pool(cup))
+        tables = len([n for n in store.tables_for_cup(cup) if not store.tables[n].paused])
+        if teams and tables and teams <= 2 * tables:
+            return [f"{teams} teams on {tables} tables: when a table frees, the only free "
+                    f"teams are often the two who just played each other. They wait up to "
+                    f"{int(self.config.get('rematch_hold_min', self.REMATCH_HOLD_MIN))} minutes "
+                    f"for somebody else before they are paired again — fewer tables, or more "
+                    f"teams, keeps the field mixing."]
+        return []
 
     def challenge_pairs(self, store):
         """Accepted challenges in this draw still to be seated: id -> (from, to)."""

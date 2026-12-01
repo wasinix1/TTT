@@ -2070,7 +2070,7 @@ function selfRunSection() {
         `<option value="${n}" ${n === drop ? 'selected' : ''}>${n ? 'after ' + n + ' min' : 'waits'}</option>`).join('')}</select>` : '';
     // a cup with a limit: how long an entry from home holds its place
     // after the start, before the waiting list gets it (plan 1b)
-    const hold = c && c.max_entrants ? (c.hold_min == null ? 15 : +c.hold_min) : null;
+    const hold = c && c.max_entrants ? (c.hold_min == null ? 0 : +c.hold_min) : null;
     // open play: Fordern (plan 2) — off unless switched on, and whether a
     // challenge needs an answer or is simply accepted
     const ch = f && f.kind === 'open_play' && (f.config || {}).mode !== 'scramble' ? `
