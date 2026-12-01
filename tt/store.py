@@ -93,6 +93,9 @@ class Store:
         self.people: dict[str, Person] = {}
         self.people_order: list[str] = []
         self.opted_out: set[str] = set()
+        # entrants who go to the front of the line the next time they join
+        # it: their match was taken away by the organisers (round 2)
+        self.front: set[str] = set()
         # who was pulled out of which queue, so a scheduled match can hand
         # them back to open play when it finishes
         self.came_from: dict[str, str] = {}
@@ -427,6 +430,10 @@ class Store:
             t.cup_id = p["cup_id"] or None
         if "loan" in p:
             t.loan = bool(p["loan"])
+        if "closing" in p:
+            t.closing = bool(p["closing"])
+        elif p.get("paused") is False:
+            t.closing = False        # Resume: the table stays after all
         self.tables[n] = t
 
     def _ev_table_remove(self, p, seq):
@@ -560,6 +567,7 @@ class Store:
         self.entrants = {}
         self.queue = []
         self.opted_out = set()
+        self.front = set()
         self.came_from = {}
         self.registrations = {}
         self.registration_order = []
@@ -658,6 +666,8 @@ class Store:
         self.opted_out = set()
         self.came_from = {}
 
+    FRONT = 1000                 # passes that put somebody ahead of everyone waiting
+
     def _ev_queue_join(self, p, seq):
         eid = p["entrant_id"]
         self.opted_out.discard(eid)
@@ -665,7 +675,19 @@ class Store:
             return
         self.queue.append(QueueEntry(
             entrant_id=eid, format_id=p["format_id"], joined_seq=seq,
+            passes=self.FRONT if eid in self.front else 0,
         ))
+        self.front.discard(eid)
+
+    def _ev_queue_front(self, p, seq):
+        """These go to the front of their line: now if they are in it, or
+        the moment they join it."""
+        for eid in p["entrant_ids"]:
+            q = next((q for q in self.queue if q.entrant_id == eid), None)
+            if q:
+                q.passes = max(q.passes, self.FRONT)
+            else:
+                self.front.add(eid)
 
     def _ev_queue_leave(self, p, seq):
         self.queue = [q for q in self.queue if q.entrant_id != p["entrant_id"]]
@@ -799,6 +821,10 @@ class Store:
             # so every screen can say what this was rather than showing a
             # whitewash somebody has to explain
             m.meta["walkover"] = p["walkover"]
+        if p.get("how"):
+            # agreed, timed (the wait ran out) or corrected: a result that
+            # counted on the clock is the one its other side may not know of
+            m.meta["how"] = p["how"]
         m.games = [list(g) for g in p["games"]]
         m.winner = p.get("winner") or decide_winner(m.games, m.scoring)
         was_done = m.status == "done"
@@ -1167,7 +1193,7 @@ class Store:
         (people in the hall) once they are open."""
         return "waitlist" if self.shows_console() else "prewait"
 
-    HOLD_MIN = 15
+    HOLD_MIN = 0                 # never, unless the cup says (round 2)
 
     def hold_ts(self, cup):
         """When entries made ahead stop holding their place in this cup, or

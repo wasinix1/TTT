@@ -19,11 +19,12 @@ function colsFor(n, multi) {
 
 function when(r) {
   const x = (r.elsewhere || [])[0];
-  if (x) return `${x.name} playing in ${x.cup || 'another cup'}`;
-  if (r.blocked) return 'still playing';
-  if (r.on_deck) return 'get ready';
+  if (x) return `${x.name} spielt gerade${x.cup ? ' im ' + x.cup : ' woanders'}`;
+  if (r.after) return 'nach dem laufenden Spiel';
+  if (r.blocked) return 'spielt noch';
+  if (r.on_deck) return 'gleich';
   if (r.eta_min == null) return '';
-  return 'circa! in ' + r.eta_min + 'min.';
+  return 'ca. ' + r.eta_min + ' Min.';
 }
 
 /* v2: rows are bigger, so how many fit is measured after layout rather than
@@ -52,7 +53,7 @@ function fit() {
     const more = document.createElement('div');
     more.className = 'q more';
     (cols[c] || cols[cols.length - 1]).appendChild(more);
-    const label = () => { more.innerHTML = `<span class="n"></span><span class="w">and ${total - shown} more</span>`; };
+    const label = () => { more.innerHTML = `<span class="n"></span><span class="w">und ${total - shown} weitere</span>`; };
     label();
     while (shown > 0 && more.getBoundingClientRect().bottom > bottom + 1) {
       rows[--shown].remove();
@@ -65,12 +66,20 @@ function fit() {
 function tick() { const d = new Date(); $('sub').textContent = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); }
 setInterval(tick, 15000);
 
+/* A wall for one room: /board?cup=<id> (or several, comma-separated) shows
+   only those cups — two cups in two rooms, each with its own screen. The
+   console's Links hand out one such link per cup. */
+const ONLY = (new URLSearchParams(location.search).get('cup') || '').split(',').filter(Boolean);
+const mine = id => !ONLY.length || ONLY.includes(id);
+
 function render(S) {
-  $('title').textContent = S.event.name || 'Coming up';
-  const bs = (S.board || []);
+  $('title').textContent = S.event.name || '';
+  const bs = (S.board || []).filter(b => mine(b.cup_id));
   tick();
   if (!bs.length) {
-    $('cups').innerHTML = `<div class="cup"><h2>Nothing running yet</h2></div>`;
+    const only = ONLY.length === 1 && (S.cups || []).find(c => c.id === ONLY[0]);
+    $('cups').innerHTML = `<div class="cup"><h2><b>${esc(only ? only.name : 'Noch läuft nichts')}</b></h2>${
+      only ? '<div class="list"><div class="col"><div class="q"><span class="w" style="color:var(--ink-2)">Noch läuft nichts</span></div></div></div>' : ''}</div>`;
     $('note').textContent = '';
     return;
   }
@@ -89,10 +98,10 @@ function render(S) {
       && Date.now() / 1000 - m.started_ts > b.overdue_after;
     const cols = colsFor(b.playing.length, shared);
     const now = b.playing.map(m => `<div class="now"><div class="s">
-      <div class="t">${late(m) ? 'Ergebnis eintragen!' : m.challenge ? 'Forderung' : 'Jetzt'}</div>
+      <div class="t">${late(m) ? 'Ergebnis eintragen!' : m.last ? 'Letztes Spiel hier' : m.challenge ? 'Forderung' : shared ? '' : 'Jetzt'}</div>
       <div class="p"><span>${esc(nm(m.a))}</span><span>${esc(nm(m.b))}</span></div></div>
       <div class="no" aria-label="Tisch ${m.table}">${m.table}</div></div>`).join('')
-      || `<div class="now idle"><div class="t">&nbsp;</div><div class="p">No match on yet</div></div>`;
+      || `<div class="now idle"><div class="t">&nbsp;</div><div class="p">Noch kein Spiel</div></div>`;
     const rows = b.up.map(r => `
       <div class="q ${r.on_deck ? 'ondeck' : ''}" data-r>
         <span class="n">${r.position}</span>
@@ -100,17 +109,17 @@ function render(S) {
         ${when(r) ? `<span class="e when">${esc(when(r))}</span>` : ''}
       </div>`).join('');
     return `<div class="cup">
-      <h2>${esc(cup ? cup.name : (S.event.name || 'Tonight'))}
+      <h2><b>${esc(cup ? cup.name : (S.event.name || 'Heute'))}</b>
         <span>${esc(b.tables_label)}</span></h2>
       <div class="live" data-cols="${cols}" style="--cols:${cols}">${now}</div>
-      <div class="list" data-total="${b.total}" style="--qcols:${qcols}"><div class="col">${rows || '<div class="q"><span class="w" style="color:var(--ink-2)">Nobody waiting</span></div>'}</div>${'<div class="col"></div>'.repeat(qcols - 1)}</div>
+      <div class="list" data-total="${b.total}" style="--qcols:${qcols}"><div class="col">${rows || '<div class="q"><span class="w" style="color:var(--ink-2)">Niemand wartet</span></div>'}</div>${'<div class="col"></div>'.repeat(qcols - 1)}</div>
     </div>`;
   }).join('');
   fit();
   if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { last = -1; poll(); });
   const waiting = bs.reduce((n, b) => n + b.waiting, 0);
   const left = bs.reduce((n, b) => n + b.total, 0);
-  $('note').textContent = left ? `${left} still to play` + (waiting ? `, ${waiting} waiting` : '') : '';
+  $('note').textContent = left ? `noch ${left} ${left === 1 ? 'Spiel' : 'Spiele'}` + (waiting ? ` · ${waiting} warten` : '') : '';
   howTo(S, bs);
 }
 
@@ -135,9 +144,10 @@ function howTo(S, bs) {
   const qr = code ? `/api/qr.svg?u=${encodeURIComponent(location.origin + '/checkin?v=' + code)}` : '';
   // how full each cup with a limit is, once the doors are open: the part of
   // the door poster that cannot be printed ("Doppel: 14 von 16 · Warteliste 2")
-  const counts = S.cups.filter(c => c.door && rule(c, 'self_checkin')).map(c =>
+  const counts = S.cups.filter(c => c.door && rule(c, 'self_checkin') && mine(c.id)).map(c =>
     `${c.name}: ${c.door.taken} von ${c.door.max}` + (c.door.waiting ? ` · Warteliste ${c.door.waiting}` : ''));
-  if (counts.length) steps.push(['Plätze', counts.join(' · ')]);
+  // one line per cup, so a line never breaks in the middle of one
+  if (counts.length) steps.push(['Plätze', counts.join('\n')]);
   const html = `${qr ? `<img src="${qr}" alt="" onerror="this.remove()">` : ''}
     <ol>${steps.map(([h, t]) => `<li><b>${esc(h)}</b>${esc(t)}</li>`).join('')}</ol>`;
   if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }

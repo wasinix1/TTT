@@ -30,16 +30,10 @@ body{background:var(--bone);color:var(--ink);font-family:var(--grot);overflow:hi
 /* pointed at the sandbox (/board?sim=1): a wall showing a made-up evening
    has to say so from the far side of the hall */
 body.sim .screen{box-shadow:inset 0 0 0 .74vh var(--red)}
-body.sim .head-left::after{content:"SIM";font:800 2.78vh/1 var(--syne);color:var(--red)}
+body.sim .sig::after{content:"SIM";font:800 2.4vh/1 var(--syne);color:var(--red)}
 .screen{padding:4.07vh 2.5vw 3.33vh;height:100vh;display:flex;flex-direction:column;gap:2.96vh}
-.head{display:flex;align-items:baseline;justify-content:space-between;gap:2vw;flex:none}
-.head-left{display:flex;align-items:baseline;gap:1.46vw;min-width:0}
-.head .mark{font:800 5.93vh/.9 var(--syne);letter-spacing:-.05em;position:relative;display:inline-block;color:var(--ink);--ball-top:-.2em}
-.head .mark::after{content:"";position:absolute;left:calc(50% - .02em);top:var(--ball-top,-.12em);width:.24em;height:.24em;border-radius:50%;background:var(--red);transform:translateX(-50%);pointer-events:none}
-.screen h1{font:700 5.56vh/.95 var(--syne);letter-spacing:-.03em;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.screen .sub{font:700 4.6vh/1 var(--syne);letter-spacing:-.03em;color:var(--ink);margin:0;font-variant-numeric:tabular-nums}
 
-.cups{display:flex;gap:3.75vw;flex:1;min-height:0;padding-top:1.48vh}
+.cups{display:flex;gap:3.75vw;flex:1;min-height:0;padding-top:.6vh}
 .cup{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
 .cup h2{
   font:800 5.93vh/1 var(--syne);letter-spacing:-.04em;margin:0;
@@ -73,6 +67,16 @@ body.sim .head-left::after{content:"SIM";font:800 2.78vh/1 var(--syne);color:var
    a cup on three tables has no room left for its queue */
 .cups.shared .now .p{font-size:2.6vh}
 .cups.shared .now .no{font-size:8vh}
+/* two cups side by side: the cup's name on one line, and tables that only
+   say something above the names when there is something to say (a result
+   to enter, a challenge) — a red table is "now" already. What that frees
+   goes to the line, which is what everybody waiting looks for */
+.cups.shared .cup h2{font-size:4.6vh;white-space:nowrap}
+.cups.shared .cup h2 b{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.cups.shared .now{padding-top:1.3vh;padding-bottom:1.4vh}
+.cups.shared .now .t:empty{display:none}
+.cups.shared .now .t:empty + .p{margin-top:0}
+.cups.shared .live{padding:2.2vh 0 1.4vh}
 
 /* the queue: one or two columns (board.js fills them in order), one line per
    match when it fits. Both sides read the same; only the "vs" is quiet, and
@@ -88,7 +92,14 @@ body.sim .head-left::after{content:"SIM";font:800 2.78vh/1 var(--syne);color:var
 .q.ondeck .n{color:var(--ink)}
 .q.ondeck .w{font-weight:700}
 .q.ondeck .e.when{font-size:2.04vh;color:var(--on-red);background:var(--red);border-radius:999px;padding:.55vh .9vw .6vh;font-weight:700;letter-spacing:.02em}
-.foot{display:flex;justify-content:space-between;gap:2vw;font-size:2.04vh;font-weight:500;color:var(--ink-3);flex:none}
+.foot{display:flex;justify-content:space-between;align-items:baseline;gap:2vw;font-size:2.04vh;font-weight:500;color:var(--ink-3);flex:none}
+.foot .sig{display:flex;align-items:baseline;gap:.9vw;min-width:0}
+/* the mark, small and in the ink of the footer: there, not shouting */
+.foot .mark{font:800 2.6vh/1 var(--syne);letter-spacing:-.05em;position:relative;color:var(--ink-2)}
+.foot .mark::after{content:"";position:absolute;left:calc(50% - .02em);top:-.2em;width:.24em;height:.24em;border-radius:50%;background:var(--red);transform:translateX(-50%)}
+.foot #title{font-weight:600;color:var(--ink-2)}
+.foot #note:not(:empty)::before{content:"·";margin-right:.9vw}
+.foot #sub{font:700 2.6vh/1 var(--syne);color:var(--ink-2);margin-left:1.2vw;font-variant-numeric:tabular-nums}
 
 /* A portrait screen — a spare monitor turned on its side, or a phone held up
    at the door. The columns stack, so each cup owns a third of the height and
@@ -96,9 +107,6 @@ body.sim .head-left::after{content:"SIM";font:800 2.78vh/1 var(--syne);color:var
    useful line on the smallest screen. */
 @media (orientation:portrait){
   .screen{padding:4.07vmin 2.5vw 3.33vmin;gap:2.96vmin}
-  .screen h1{font-size:5.56vmin}
-  .screen .sub{font-size:4.6vmin}
-  .head .mark{font-size:5.93vmin}
   .cups{flex-direction:column;gap:3.75vmin;padding-top:1.48vmin}
   .cup h2{font-size:5.93vmin;padding:1.85vmin 0 0;border-top-width:max(4px,.55vmin)}
   .cup h2 span{font-size:2.04vmin}
@@ -116,7 +124,7 @@ body.sim .head-left::after{content:"SIM";font:800 2.78vh/1 var(--syne);color:var
   .q .n{font-size:2.4vmin}
   .q .e{font-size:2.22vmin}
   .q.ondeck .e.when{font-size:2.04vmin;padding:.55vmin .9vw .6vmin}
-  .foot{display:none}
+  .foot .est{display:none}
 }
 
 /* the mark doubles as the theme switch, and looks like nothing but a logo */
@@ -132,7 +140,7 @@ button.mark:focus-visible{outline:2px solid var(--red);outline-offset:4px}
 .how[hidden]{display:none}
 .how img{height:9vh;width:9vh;border-radius:.8vh;background:#fff;flex:none}
 .how ol{display:flex;gap:2.2vw;margin:0;padding:0;list-style:none;flex:1;min-width:0}
-.how li{flex:1;min-width:0;font:600 1.9vh/1.25 var(--grot)}
+.how li{flex:1;min-width:0;font:600 1.9vh/1.25 var(--grot);white-space:pre-line}
 .how li b{display:block;font-weight:700;font-size:1.45vh;letter-spacing:.12em;text-transform:uppercase;opacity:.7;margin-bottom:.4vh}
 /* a tall screen sizes by its short side, like the rest of the wall: in vh the
    strip would read bigger than the names on the tables */
@@ -183,18 +191,14 @@ button.mark:focus-visible{outline:2px solid var(--red);outline-offset:4px}
   </filter>
 </svg>
 <div class="screen">
-  <div class="head">
-    <div class="head-left">
-      <button class="mark" id="theme-toggle" type="button" aria-label="Switch between bright and dark">TTT</button>
-      <h1 id="title">Coming up</h1>
-    </div>
-    <p class="sub" id="sub"></p>
-  </div>
   <div class="cups" id="cups"></div>
   <div class="how" id="how" hidden></div>
+  <!-- the mark, the evening and the clock: one quiet line at the foot, so
+       the wall's first line is already the tables -->
   <div class="foot">
-    <span id="note"></span>
-    <span>*Wartezeit - grob geschätzt &amp; unverbindlich :-)</span>
+    <span class="sig"><button class="mark" id="theme-toggle" type="button" aria-label="Hell oder dunkel">TTT</button>
+      <span id="title"></span><span id="note"></span></span>
+    <span><span class="est">Wartezeiten grob geschätzt</span><span id="sub"></span></span>
   </div>
 </div>
 <script src="/static/board.js"></script>

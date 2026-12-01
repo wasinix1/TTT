@@ -289,6 +289,7 @@ function render() {
   renderCupTabs();
   renderTables();
   renderBelow();
+  renderChallenges();
   renderEditor();
   renderManual();
   renderRecent();
@@ -515,6 +516,8 @@ function draftOf(m) {
    with a cell per game under G1 G2 G3. The cells are the same inputs as on
    the painted tiles (same ids, same drafts), so nothing else changes. */
 const isRef = () => !!S && S.role === 'referee' && !PAST;
+// a paused (or removed) table finishes the match on it, then takes no other
+const lastNote = t => t.paused ? (t.closing ? 'last match, then removed' : 'last match, then paused') : '';
 function sheetTile(t) {
   const m = t.match;
   const custom = t.name && !/^Table\s+\d+$/.test(t.name) ? t.name : '';
@@ -525,7 +528,7 @@ function sheetTile(t) {
   const st = draftOf(m), s = m.scoring;
   const winner = st.decided ? (st.wa > st.wb ? 'a' : 'b') : '';
   const what = [S.cups.length > 1 ? cupName(m.cup_id) : '', m.label].filter(Boolean).join(' · ');
-  const sub = [`Best of ${s.best_of} to ${s.points_to}`, m.started_ts ? 'since ' + hhmm(m.started_ts) : '', custom, t.paused ? 'table on break' : '']
+  const sub = [`Best of ${s.best_of} to ${s.points_to}`, m.started_ts ? 'since ' + hhmm(m.started_ts) : '', custom, lastNote(t)]
     .filter(Boolean).join(' · ');
   const cells = side => st.d.map(([a, b], i) => {
     const done = a !== '' && b !== '';
@@ -628,7 +631,7 @@ function tile(t) {
   const m = t.match;
   const custom = t.name && !/^Table\s+\d+$/.test(t.name) ? t.name : '';
   const net = `<div class="net"><span class="no">${t.number}</span></div>`;
-  const pause = isAdmin() ? `<button class="link" data-act="pause" data-t="${t.number}">${t.paused ? 'Resume' : 'Pause'}</button>` : '';
+  const pause = isAdmin() ? `<button class="link" data-act="pause" data-t="${t.number}">${t.closing ? 'Keep the table' : t.paused ? 'Resume' : 'Pause'}</button>` : '';
   const off = (top, bottom) => `<div class="tile"><div class="ptable off">
       <span class="skin"></span>
       <div class="half a"><span class="lab">${top}</span></div>${net}
@@ -646,8 +649,8 @@ function tile(t) {
   const showCup = S.cups.length > 1 && !selectedCup;
   // what is being played: the cup in Everyone, the round in a cup — and,
   // for whoever enters results, since when and the table's own name
-  const top = [showCup ? cupName(m.cup_id) : m.label, sc && m.started_ts ? 'since ' + hhmm(m.started_ts) : '',
-    sc ? custom : '', sc && t.paused ? 'table on break' : ''].filter(Boolean).map(esc).join(' · ');
+  const top = [showCup ? cupName(m.cup_id) : m.label, sc && m.started_ts && !t.paused ? 'since ' + hhmm(m.started_ts) : '',
+    sc && !t.paused ? custom : '', sc ? lastNote(t) : ''].filter(Boolean).map(esc).join(' · ');
   const winner = st && st.decided ? (st.wa > st.wb ? 'a' : 'b') : '';
   const cells = side => !sc ? '' : `<div class="cells">${st.d.map(([a, b], i) => {
       const done = a !== '' && b !== '';
@@ -700,13 +703,9 @@ function playersNote(t) {
   const b = (S.board || []).find(x => (x.cup_id || '') === (m.cup_id || ''));
   const age = m.started_ts ? Date.now() / 1000 - m.started_ts : 0;
   if (b && b.overdue_after && age > b.overdue_after && !(r && r.state === 'open')) {
-    // open play drops it a while later if still nobody says anything (tt/play.py)
-    const f = (S.formats || []).find(x => x.id === m.format_id);
-    const cup = S.cups.find(c => c.id === m.cup_id);
-    const drop = !r && f && f.kind === 'open_play' && cupRule(cup, 'player_scores')
-      ? +cupRule(cup, 'void_after_min') || 0 : 0;
-    out.push(`<div class="warn2">Running long — ${Math.round(age / 60)} min. Finished with nobody entering it?${
-      drop ? ` If nothing is entered, it’s dropped at ${hhmm(m.started_ts + b.overdue_after + drop * 60)}.` : ''}</div>`);
+    // the clock only asks (round 2): the players' phones ask "Seid ihr
+    // fertig?", the next in line may say the table looks empty
+    out.push(`<div class="warn2">Running long — ${Math.round(age / 60)} min. The players have been asked whether they're done.</div>`);
   }
   return out.join('');
 }
@@ -856,6 +855,118 @@ function renderBoard() {
   }).join('');
 }
 
+/* -- Fordern for the players ------------------------------------------
+
+   In an open-play cup that takes challenges (docs/self-run.md, Fordern),
+   two teams can ask whoever runs the tables to set one up instead of doing
+   it on their phones. Built for a full hall — twenty teams and more:
+
+   - the fold holds one button and the challenges still waiting, a line each
+   - the button opens a picker over the page: two slots at the top, a search
+     field (three letters of anybody's name are usually enough), every team
+     in alphabetical order underneath, always in the same place. Teams that
+     cannot be picked stay in the grid, greyed, with why. Tap two, then the
+     one button at the bottom. It goes in accepted: both are standing there.
+   - an open one (asked on a phone, no answer yet) can be accepted for them;
+     any waiting one called off. */
+const chalDraws = () => canScore() ? (S.challenges || []).filter(d => inView(d.cup_id)) : [];
+const liveChal = d => d.active.filter(c => !(c.state === 'open' && c.expires && c.expires <= Date.now() / 1000));
+let chalM = null;                  // the picker: { fid, a, b, q }
+
+function chalRow(c) {
+  const st = c.state === 'on' ? `on table ${esc(c.table || '')}`
+    : c.state === 'open' ? `asked on the phone · until ${hhmm(c.expires)}` : 'agreed · next time one is up';
+  return `<div class="chrow${c.state === 'accepted' ? ' ok' : ''}">
+    <span class="who"><b>${esc(nice(c.a))}</b><span class="vs">vs</span><b>${esc(nice(c.b))}</b></span>
+    <span class="chs">${st}</span>
+    <span class="cha">${c.state === 'open' ? `<button class="link" data-act="chal-yes" data-a="${c.from}" data-b="${c.to}">They agree</button>` : ''}${
+      c.state !== 'on' ? `<button class="link" data-act="chal-off" data-c="${c.id}">Call off</button>` : ''}</span>
+  </div>`;
+}
+function renderChallenges() {
+  const el = $('challenges'); if (!el) return;
+  const ds = chalDraws(), many = ds.length > 1;
+  el.innerHTML = ds.map(d => {
+    const act = liveChal(d);
+    return `<div class="panel chpanel">
+      <div class="panel-head"><h2>Fordern${many ? ' · ' + esc(cupName(d.cup_id)) : ''}</h2>
+        <span class="note micro">${act.length && !isRef() ? act.length + ' waiting' : ''}</span></div>
+      <div class="panel-body flush">
+        <button class="chnew" data-act="chal-open" data-f="${d.format_id}">Set up a challenge${
+          many ? ` <span>${esc(cupName(d.cup_id))}</span>` : ''}</button>
+        ${act.map(chalRow).join('')}
+      </div></div>`;
+  }).join('');
+  drawChalM();
+}
+
+function openChal(fid) {
+  chalM = { fid, a: null, b: null, q: '' };
+  const el = document.createElement('div');
+  el.id = 'chal-m';
+  el.className = 'sheet modal chm';
+  el.innerHTML = `<div class="sheet-inner" role="dialog" aria-modal="true" aria-labelledby="chm-t">
+    <div class="sheet-head"><h2 id="chm-t">Fordern</h2><button class="link" data-act="chal-close">Close</button></div>
+    <div class="chtop"><div class="slots"></div>
+      <input type="search" id="chal-q" placeholder="Find a team — type a name" autocomplete="off" aria-label="Find a team"></div>
+    <div class="sheet-body"><div class="chgrid"></div></div>
+    <div class="chfoot"></div></div>`;
+  el.addEventListener('click', e => { if (e.target === el) closeChal(); });
+  el.querySelector('#chal-q').addEventListener('input', e => { chalM.q = e.target.value; drawChalM(); });
+  document.body.appendChild(el);
+  document.body.classList.add('chm-open');
+  drawChalM();
+  // a keyboard covering half the grid is no help on a phone; on a laptop, type at once
+  if (matchMedia('(hover:hover)').matches) el.querySelector('#chal-q').focus();
+}
+function closeChal() {
+  chalM = null;
+  const el = $('chal-m'); if (el) el.remove();
+  document.body.classList.remove('chm-open');
+}
+function drawChalM() {
+  const el = $('chal-m');
+  if (!chalM || !el) return;
+  const d = (S.challenges || []).find(x => x.format_id === chalM.fid);
+  if (!d) return closeChal();
+  const busy = new Set(liveChal(d).flatMap(c => [c.from, c.to]));
+  const team = id => d.teams.find(t => t.id === id);
+  if (chalM.a && (!team(chalM.a) || busy.has(chalM.a))) chalM.a = null;
+  if (chalM.b && (!team(chalM.b) || busy.has(chalM.b))) chalM.b = null;
+  const A = team(chalM.a), B = team(chalM.b);
+  const other = A || B;
+  // why a team cannot be picked now, or '' if it can
+  const why = t => busy.has(t.id) ? 'has a challenge'
+    : other && t.id !== other.id && (other.now === t.id || t.now === other.id) ? 'playing them now'
+    : other && t.id !== other.id && (other.last === t.id || t.last === other.id) ? 'just played them' : '';
+  const slot = (t, k, lbl) => `<button class="slot${t ? ' on' : ''}${!t && (k === 'a' ? !A : A && !B) ? ' next' : ''}" data-act="chal-slot" data-k="${k}">
+      <span class="lbl">${lbl}</span><b>${t ? esc(nice(t.name)) : 'tap a team'}</b>${t ? '<i aria-hidden="true">×</i>' : ''}</button>`;
+  el.querySelector('.slots').innerHTML = slot(A, 'a', 'Challenges') + '<span class="vs">vs</span>' + slot(B, 'b', 'Challenged');
+  // every word typed starts a word of the name (either player's), accents and case aside
+  const fold = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const qs = fold(chalM.q).split(/\s+/).filter(Boolean);
+  const hit = t => { const ws = fold(t.name).split(/[^a-z0-9ß]+/).filter(Boolean); return qs.every(w => ws.some(x => x.startsWith(w))); };
+  const teams = d.teams.slice().sort((x, y) => nice(x.name).localeCompare(nice(y.name), 'de')).filter(hit);
+  el.querySelector('.chgrid').innerHTML = teams.map(t => {
+    const sel = t.id === chalM.a || t.id === chalM.b, w = sel ? '' : why(t);
+    return `<button class="team${sel ? ' on' : ''}" data-act="chal-team" data-e="${t.id}"${w ? ' disabled' : ''}>
+      <b>${esc(nice(t.name))}</b>${w ? `<span>${w}</span>` : ''}</button>`;
+  }).join('') || `<p class="blank">No team matches “${esc(chalM.q)}”.</p>`;
+  el.querySelector('.chfoot').innerHTML = `<button class="save${A && B ? ' ready' : ''}" data-act="chal-go" ${A && B ? '' : 'disabled'}>${
+      A && B ? `${esc(nice(A.name))} fordert ${esc(nice(B.name))} <span class="ar">→</span>` : A ? 'Now pick the second team' : 'Pick two teams'}</button>
+    <p class="micro">Played as soon as one of them is next up — nobody jumps the line.</p>`;
+}
+function pickChal(id) {
+  const m = chalM;
+  if (m.a === id) m.a = null;
+  else if (m.b === id) m.b = null;
+  else if (!m.a) m.a = id;
+  else m.b = id;
+  // found who they were looking for: the field is free for the next name
+  if (m.q) { m.q = ''; const q = $('chal-q'); if (q) q.value = ''; }
+  drawChalM();
+}
+
 /* -- below the tables ----------------------------------------------------
 
    One cup in view: three chapters side by side — Up next, Standings (and the
@@ -894,6 +1005,7 @@ function refShell() {
     cols.appendChild(d);
   };
   mk('board', 'Up next', ['board']);
+  mk('chal', 'Fordern', ['challenges']);
   mk('ko', 'Knockout', ['brackets']);
   mk('stand', 'Standings', ['standings']);
   mk('recent', 'Results', ['manual-entry', 'recent']);
@@ -909,6 +1021,8 @@ function refFolds() {
   const bs = (S.board || []).filter(b => inView(b.cup_id));
   const next = bs.flatMap(b => b.up)[0];
   set('board', next ? (next.b ? `${nice(next.a)} vs ${nice(next.b)}` : nice(next.a)) : 'nothing queued', filled('board'));
+  const ch = chalDraws().flatMap(d => liveChal(d));
+  set('chal', ch.length ? `${ch.length} waiting` : '', filled('challenges'));
   const fs = S.formats.filter(f => inView(f.cup_id));
   const br = fs.map(f => f.view && f.view.bracket).find(Boolean);
   const rd = br && (br.find(r => r.matches.some(m => !m.winner)) || br[br.length - 1]);
@@ -2061,16 +2175,10 @@ function selfRunSection() {
     const id = c ? c.id : '', sc = rule(c, 'player_scores'), auto = +rule(c, 'score_auto_min') || 0;
     const box = (k, on) => `<label class="pick"${c && c[k] == null ? ' title="Not set for this cup — the default"' : ''}>
       <input type="checkbox" data-cuprule="${k}" data-cup="${esc(id)}" ${on ? 'checked' : ''}></label>`;
-    // open play only: a match nobody entered anything for, once it runs long
     const f = c && (S.formats || []).find(x => x.id === c.format_id);
-    const drop = +rule(c, 'void_after_min') || 0;
-    const none = f && f.kind === 'open_play' ? `
-      <span class="sub" style="grid-column:1/4">Nothing entered and running long: dropped</span>
-      <select data-cuprule="void_after_min" data-cup="${esc(id)}" ${sc ? '' : 'disabled'}>${[0, 5, 10].map(n =>
-        `<option value="${n}" ${n === drop ? 'selected' : ''}>${n ? 'after ' + n + ' min' : 'waits'}</option>`).join('')}</select>` : '';
     // a cup with a limit: how long an entry from home holds its place
     // after the start, before the waiting list gets it (plan 1b)
-    const hold = c && c.max_entrants ? (c.hold_min == null ? 15 : +c.hold_min) : null;
+    const hold = c && c.max_entrants ? (c.hold_min == null ? 0 : +c.hold_min) : null;
     // open play: Fordern (plan 2) — off unless switched on, and whether a
     // challenge needs an answer or is simply accepted
     const ch = f && f.kind === 'open_play' && (f.config || {}).mode !== 'scramble' ? `
@@ -2087,7 +2195,7 @@ function selfRunSection() {
       ${c ? box('self_checkin', rule(c, 'self_checkin')) : '<span class="sub">—</span>'}
       ${box('player_scores', sc)}
       <select data-cuprule="score_auto_min" data-cup="${esc(id)}" ${sc ? '' : 'disabled'}>${[0, 2, 3, 5, 10].map(n =>
-        `<option value="${n}" ${n === auto ? 'selected' : ''}>${n ? 'after ' + n + ' min' : 'waits'}</option>`).join('')}</select>${none}${ch}${held}</div>`;
+        `<option value="${n}" ${n === auto ? 'selected' : ''}>${n ? 'after ' + n + ' min' : 'waits'}</option>`).join('')}</select>${ch}${held}</div>`;
   };
   return sblock('Players on their own',
     'Per cup: whether people check themselves in from their phone, enter their own results, and how long a result nobody answers waits.',
@@ -2121,7 +2229,8 @@ function tablesSection() {
     const busy = !!t.match;
     // the cup is only worth naming when the cell's own select doesn't say it
     const own = !many || (t.cup_id && t.cup_id === t.match?.cup_id);
-    const state = t.paused ? 'Paused' : busy ? (own ? 'Playing' : `Playing · ${esc(cupName(t.match.cup_id) || 'a match')}`) : 'Free';
+    const state = busy && t.paused ? (t.closing ? 'Last match, then removed' : 'Last match, then paused')
+      : t.paused ? 'Paused' : busy ? (own ? 'Playing' : `Playing · ${esc(cupName(t.match.cup_id) || 'a match')}`) : 'Free';
     return `<div class="tcell${t.paused ? ' paused' : ''}${busy ? ' busy' : ''}">
       <span class="mt" aria-hidden="true"><span>${t.number}</span></span>
       ${auto('tn-' + t.number, 'set_table:' + t.number, 'name', t.name,
@@ -2131,8 +2240,8 @@ function tablesSection() {
         `class="tcup" aria-label="Table ${t.number} goes to"`) : ''}
       <span class="tstate micro">${state}</span>
       <span class="tacts">
-        <button class="link" data-act="pause" data-t="${t.number}">${t.paused ? 'Resume' : 'Pause'}</button>
-        ${busy ? '' : `<button class="link" data-act="rm-table" data-t="${t.number}">Remove</button>`}
+        <button class="link" data-act="pause" data-t="${t.number}">${t.closing ? 'Keep the table' : t.paused ? 'Resume' : 'Pause'}</button>
+        ${busy && t.closing ? '' : `<button class="link" data-act="rm-table" data-t="${t.number}">${busy ? 'Remove after this match' : 'Remove'}</button>`}
       </span></div>`;
   };
   const body = `<div class="tset">${S.tables.map(cell).join('')}
@@ -2760,6 +2869,8 @@ function tabLinks() {
         <span class="key">${base}/a/${esc(S.keys.admin || '')}${t}</span></div>
       <div class="drow" style="--cols:170px 1fr"><span>Wall display</span>
         <span class="key">${base}/board${t}</span></div>
+      ${S.cups.length > 1 ? S.cups.map(c => `<div class="drow" style="--cols:170px 1fr"><span>Wall — ${esc(c.name)}</span>
+        <span class="key">${base}/board?cup=${encodeURIComponent(c.id)}${t ? '&' + t.slice(1) : ''}</span></div>`).join('') : ''}
     </div>
     ${why('No accounts, no logins. Keep the referee link to the people running tables — ' +
           'anyone who has it can enter results. The door link is for whoever lets people in: ' +
@@ -2778,7 +2889,10 @@ function tabLinks() {
       <a href="/print?base=${encodeURIComponent(base + '/')}" target="_blank"
         ><button>Poster for the live link</button></a>
       <a href="/board${S.keys.door ? '?d=' + encodeURIComponent(S.keys.door) : ''}" target="_blank"><button>Open the wall display</button></a>
+      ${S.cups.length > 1 ? S.cups.map(c => `<a href="/board?cup=${encodeURIComponent(c.id)}${S.keys.door ? '&d=' + encodeURIComponent(S.keys.door) : ''}" target="_blank"
+        ><button>Wall: ${esc(c.name)}</button></a>`).join('') : ''}
     </div>
+    ${S.cups.length > 1 ? `<p class="sub">Cups in different rooms: open one wall per room with just its cup. The wall for all cups stays as it is.</p>` : ''}
     ${why('The event poster carries the name, the date, the venue and a QR code — that is ' +
           'the one for the noticeboard beforehand. The live-link poster is the plain one for ' +
           'the wall on the night. Both point at the same permanent URL, which serves the ' +
@@ -3644,6 +3758,28 @@ document.addEventListener('click', async e => {
     return void api('update_registration', { id: b.dataset.r, status: 'dropped' });
   }
   if (a === 'wiz-open') { openWizard(); return; }
+  if (a === 'chal-open') { openChal(b.dataset.f); return; }
+  if (a === 'chal-close') { closeChal(); return; }
+  if (a === 'chal-team') { pickChal(b.dataset.e); return; }
+  if (a === 'chal-slot') { chalM[b.dataset.k] = null; drawChalM(); return; }
+  if (a === 'chal-go') {
+    const { a: from, b: to } = chalM;
+    closeChal();
+    const out = await api('ref_challenge', { from, to });
+    if (out) toast(`${nice(out.from)} fordert ${nice(out.to)}`, 'Played as soon as one of them is next up',
+      () => api('ref_challenge_cancel', { id: out.id }));
+    return;
+  }
+  if (a === 'chal-yes') {
+    const out = await api('ref_challenge', { from: b.dataset.a, to: b.dataset.b });
+    if (out) toast(`${nice(out.from)} fordert ${nice(out.to)} — accepted`);
+    return;
+  }
+  if (a === 'chal-off') {
+    const out = await api('ref_challenge_cancel', { id: +b.dataset.c });
+    if (out) toast('Challenge called off');
+    return;
+  }
   if (a === 'board-all') { boardAll = !boardAll; renderBoard(); return; }
   if (a === 'st-all') { standAll[b.dataset.k] = !standAll[b.dataset.k]; renderStandings(); return; }
   if (a === 'wiz-cancel') { wiz = null; renderSheet(); return; }
@@ -3829,7 +3965,11 @@ document.addEventListener('click', async e => {
     const n = S.tables.length ? Math.max(...S.tables.map(t => t.number)) + 1 : 1;
     return void api('set_table', { number: n, name: 'Table ' + n });
   }
-  if (a === 'rm-table') return void api('remove_table', { number: +b.dataset.t });
+  if (a === 'rm-table') {
+    const r = await api('remove_table', { number: +b.dataset.t });
+    if (r && r.closing) toast(`Table ${b.dataset.t} goes as soon as the match on it is over`);
+    return;
+  }
   if (a === 'lend-table') return void api('lend_table', { number: +b.dataset.t });
   if (a === 'share-tables') {
     if (!confirm('Put every table back into the shared pool?')) return;
@@ -4066,6 +4206,16 @@ $('tg-modal').addEventListener('click', e => {
 });
 
 document.addEventListener('keydown', e => {
+  if (chalM) {
+    if (e.key === 'Escape') { e.preventDefault(); return closeChal(); }
+    // Enter in the search field takes the only team left
+    if (e.key === 'Enter' && e.target.id === 'chal-q') {
+      const ts = [...document.querySelectorAll('#chal-m .team:not([disabled])')];
+      if (ts.length === 1) { e.preventDefault(); ts[0].click(); }
+      else if (!ts.length || !e.target.value) { const go = document.querySelector('#chal-m [data-act="chal-go"]:not([disabled])'); if (go) go.click(); }
+      return;
+    }
+  }
   const rep = e.key === 'Enter' && e.target.id && /^rep-/.test(e.target.id);
   if (rep) {
     const btn = e.target.closest('.reply') && e.target.closest('.reply').querySelector('[data-act="tg-reply"]');

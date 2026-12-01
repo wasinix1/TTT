@@ -183,13 +183,17 @@ class App:
             if self._promote():
                 self._relabel()
                 dispatch.tick(s)
+            # nothing on a table and no report open: still tick while people
+            # wait in a line, so a pair held back from an instant rematch is
+            # seated once the hold is over even if every table went quiet
             if not any(c["state"] == "open" for c in s.claims.values()) \
                     and not any(t.match_id for t in s.tables.values()):
+                if len(s.queue) >= 2:
+                    dispatch.tick(s)
                 return False
             try:
                 now = now or s.clock()
                 wrote = play.sweep(self, now)
-                wrote = play.drop_unentered(self, now) or wrote
                 dispatch.tick(s)
             finally:
                 s.actor = "system"
@@ -600,7 +604,7 @@ class App:
             for n, t in sorted(s.tables.items()):
                 m = s.matches.get(t.match_id) if t.match_id else None
                 tables.append({
-                    "number": n, "name": t.name, "paused": t.paused,
+                    "number": n, "name": t.name, "paused": t.paused, "closing": t.closing,
                     "cup_id": s.cup_of_table(t),
                     "match": self.match_dto(m) if m else None,
                     "report": self.table_report(m),
@@ -634,6 +638,8 @@ class App:
                 "idle_tables": board.idle_reservations(s) if role == "admin" else [],
                 # corrections players asked for on results already written
                 "corrections": play.corrections(self) if role in ("admin", "referee") else [],
+                # Fordern, for whoever runs the tables to set up on players' behalf
+                "challenges": self.challenge_board() if role in ("admin", "referee") else [],
                 "recent": [self.match_dto(m) for m in recent],
                 "formats": [s.formats[f].to_dict(s) for f in s.format_order
                             if f in s.formats],
@@ -979,9 +985,12 @@ class App:
         t = s.tables.get(n)
         m = s.matches.get(t.match_id) if t and t.match_id else None
         if m and m.status == "live":
-            raise ValueError(
-                f"table {n} has a match on it — score it or put it back first")
+            # the match on it finishes first (round 2): the table takes no
+            # new match, and goes the moment this one is over
+            s.append("table_set", {"number": n, "paused": True, "closing": True})
+            return {"closing": True}
         s.append("table_remove", p)
+        return {}
 
     def op_lend_table(self, p):
         """Open a reserved table to any cup for its next match only.
@@ -1393,6 +1402,14 @@ class App:
         m = max(done, key=lambda m: m.done_ts or 0)
         return m.entrant_b if m.entrant_a == eid else m.entrant_a
 
+    def _now_opponent(self, eid, fid):
+        """Who this entry is on a table with, or already drawn against, now."""
+        for m in self.store.matches.values():
+            if (m.format_id == fid and m.status in ("pending", "live") and m.is_filled()
+                    and eid in (m.entrant_a, m.entrant_b)):
+                return m.entrant_b if m.entrant_a == eid else m.entrant_a
+        return None
+
     def _challenge_busy(self, eid, fid):
         return any(eid in (c["from"], c["to"]) for c in self.store.active_challenges(fid))
 
@@ -1402,8 +1419,9 @@ class App:
         f = self._challenge_draw(eid)
         if not f or self._challenge_busy(eid, f.id):
             return []
-        last = self._last_opponent(eid, f.id)
-        return [o for o in f.entrant_ids if o != eid and o != last
+        # not the side they just played, nor the one they are playing now
+        last = {self._last_opponent(eid, f.id), self._now_opponent(eid, f.id)}
+        return [o for o in f.entrant_ids if o != eid and o not in last
                 and s.entrants.get(o) and s.entrants[o].active
                 and not self._challenge_busy(o, f.id)]
 
@@ -1422,6 +1440,8 @@ class App:
             raise ValueError("Ihr habt schon eine offene Forderung.")
         if self._challenge_busy(to, f.id):
             raise ValueError(f"{s.entrant_name(to)} hat schon eine offene Forderung.")
+        if self._now_opponent(me.id, f.id) == to:
+            raise ValueError("Gegen die spielt ihr gerade.")
         if self._last_opponent(me.id, f.id) == to:
             raise ValueError("Gegen die habt ihr gerade erst gespielt.")
         auto = bool(s.cup_rule(s.cup_of_format(f), "challenge_auto"))
@@ -1452,6 +1472,73 @@ class App:
         return {"state": "accepted" if p.get("yes") else "declined",
                 "by": s.entrant_name(c["from"])}
 
+    def op_ref_challenge(self, p):
+        """Fordern at the referee's table, for two teams who would rather
+        not do it on their phones: both are standing there and both said
+        yes, so it goes in accepted. If one of them already challenged the
+        other and it is still waiting for an answer, this is that answer."""
+        s = self.store
+        a, b = p.get("from") or "", p.get("to") or ""
+        f = self._challenge_draw(a)
+        if not f or b not in f.entrant_ids or not self._challenge_draw(b):
+            raise ValueError("These two can't challenge each other here.")
+        if a == b:
+            raise ValueError("Pick two different teams.")
+        same = next((c for c in s.active_challenges(f.id)
+                     if {c["from"], c["to"]} == {a, b}), None)
+        if same:
+            if s.challenge_state(same) == "open":
+                s.append("challenge_answer", {"id": same["id"], "yes": True})
+            return {"id": same["id"], "state": "accepted",
+                    "from": s.entrant_name(same["from"]), "to": s.entrant_name(same["to"])}
+        for x in (a, b):
+            if self._challenge_busy(x, f.id):
+                raise ValueError(f"{s.entrant_name(x)} already have a challenge — call that off first.")
+        if self._now_opponent(a, f.id) == b:
+            raise ValueError("They are playing each other right now.")
+        if self._last_opponent(a, f.id) == b:
+            raise ValueError("They just played each other.")
+        cid = s.append("challenge_open", {"from": a, "to": b, "format_id": f.id,
+                                          "accepted": True})
+        return {"id": cid, "state": "accepted",
+                "from": s.entrant_name(a), "to": s.entrant_name(b)}
+
+    def op_ref_challenge_cancel(self, p):
+        """The referee calling a challenge off, asked or agreed, for either side."""
+        s = self.store
+        c = s.challenges.get(int(p.get("id") or 0))
+        if not c or s.challenge_state(c) not in ("open", "accepted"):
+            raise ValueError("That challenge is no longer waiting.")
+        s.append("challenge_answer", {"id": c["id"], "state": "withdrawn"})
+        return {"state": "withdrawn"}
+
+    def challenge_board(self):
+        """For the console: per open-play draw that takes challenges, who is
+        in it (with whom they last played, which they cannot challenge) and
+        the challenges still to be answered or played."""
+        s = self.store
+        out = []
+        for fid in s.format_order:
+            f = s.formats.get(fid)
+            cup = s.cups.get(s.cup_of_format(f)) if f else None
+            if not (f and cup and f.kind == "open_play" and f.status == "running"
+                    and f.mode() != "scramble" and s.cup_rule(cup.id, "challenges")):
+                continue
+            teams = [{"id": e, "name": s.entrant_name(e), "last": self._last_opponent(e, fid),
+                      "now": self._now_opponent(e, fid)}
+                     for e in f.entrant_ids if s.entrants.get(e) and s.entrants[e].active]
+            active = []
+            for c in s.active_challenges(fid):
+                st = s.challenge_state(c)
+                m = next((m for m in s.matches.values() if m.meta.get("challenge") == c["id"]
+                          and m.status == "live"), None)
+                active.append({"id": c["id"], "from": c["from"], "to": c["to"], "state": st,
+                               "a": s.entrant_name(c["from"]), "b": s.entrant_name(c["to"]),
+                               "table": m.table if m else None,
+                               "expires": c["ts"] + s.CHALLENGE_TTL if st == "open" else None})
+            out.append({"format_id": fid, "cup_id": cup.id, "teams": teams, "active": active})
+        return out
+
     def challenge_view(self, person_id):
         """What a phone shows of challenges for this person: the one they
         are in, and who they could challenge, per open-play draw."""
@@ -1474,6 +1561,15 @@ class App:
             else:
                 item["targets"] = [{"eid": o, "name": s.entrant_name(o)}
                                    for o in self.challenge_targets(e.id)]
+                # the whole cup for the picker: who can't be picked stays in
+                # place, greyed, with why (busy / now / last)
+                busy = {x for c in s.active_challenges(f.id) for x in (c["from"], c["to"])}
+                now, last = self._now_opponent(e.id, f.id), self._last_opponent(e.id, f.id)
+                item["teams"] = [{"eid": o, "name": s.entrant_name(o),
+                                  "why": "busy" if o in busy else "now" if o == now
+                                  else "last" if o == last else ""}
+                                 for o in f.entrant_ids
+                                 if o != e.id and s.entrants.get(o) and s.entrants[o].active]
             out.append(item)
         return out
 
@@ -1581,7 +1677,23 @@ class App:
                 s.append("rest_set", {"entrant_id": eid, "resting": True})
 
     def op_void_match(self, p):
-        self.store.append("match_void", {"match_id": p["match_id"]})
+        s = self.store
+        m = s.matches.get(p["match_id"])
+        live = bool(m and m.status == "live")
+        s.append("match_void", {"match_id": p["match_id"]})
+        if live:
+            self._to_front(m)
+
+    def _to_front(self, m):
+        """A match the organisers took off its table: through no fault of
+        theirs, so both sides are next in their line (round 2)."""
+        s = self.store
+        f = s.formats.get(m.format_id)
+        if not f or not f.uses_queue():
+            return
+        ids = [x for x in (m.meta.get("queued") or []) + [m.entrant_a, m.entrant_b] if x]
+        if ids:
+            s.append("queue_front", {"entrant_ids": list(dict.fromkeys(ids))})
 
     def op_put_back(self, p):
         """Free the table and put this match back in the queue.
@@ -1612,6 +1724,8 @@ class App:
             return {"reseated": m.status == "live"}
         if f and not f.can_redispatch_pending():
             s.append("match_void", {"match_id": m.id})
+            if p.get("front", True):
+                self._to_front(m)
         else:
             s.append("match_defer", {"match_id": m.id})
         # Say what actually happened. When nobody else can use the table the
@@ -1743,6 +1857,15 @@ class App:
 
     def op_no_show(self, p):
         return play.no_show(self, p)
+
+    def op_leave_now(self, p):
+        return play.leave_now(self, p)
+
+    def op_not_played(self, p):
+        return play.not_played(self, p)
+
+    def op_table_free(self, p):
+        return play.table_free(self, p)
 
     def op_score_fix(self, p):
         return play.fix(self, p)
@@ -3229,9 +3352,9 @@ OP_LEVEL = {
     "admit": 2, "add_registration": 2, "remove_entrant": 2, "remove_entrants": 2, "update_person": 2, "remove_person": 2, "add_from_directory": 2,
     "tg_connect": 2, "tg_disconnect": 2, "tg_send": 2, "tg_door_link": 2, "tg_read": 2,
     "tg_register": 3, "tg_join": 3, "self_join": 3, "tg_attach": 3, "tg_link": 3, "tg_detach": 3, "tg_rsvp": 3,
-    "score_claim": 3, "score_answer": 3, "score_withdraw": 3, "no_show": 3, "checkin": 3,
+    "score_claim": 3, "score_answer": 3, "score_withdraw": 3, "no_show": 3, "leave_now": 3, "not_played": 3, "table_free": 3, "checkin": 3,
     "score_fix": 3, "claim_dismiss": 1,
-    "leave_list": 3, "release_no_shows": 2, "challenge": 3, "challenge_answer": 3, "to_waitlist": 2, "take_in": 2,
+    "leave_list": 3, "release_no_shows": 2, "challenge": 3, "challenge_answer": 3, "ref_challenge": 1, "ref_challenge_cancel": 1, "to_waitlist": 2, "take_in": 2,
 }
 
 # The door key is not a rung on the ladder above: it runs who is in the
@@ -3792,6 +3915,8 @@ def phone_view(app, pid, code=""):
                      "entrants": [e.id for e in play.entrants_of(s, pid)]}
         out["confirm"], out["reported"] = play.pending(app, pid)
         out["fixable"] = play.fix_view(app, pid)
+        out["disputed"] = play.disputed(app, pid)
+        out["mine_results"] = play.my_results(app, pid)
         out["rules"] = play.rules_for(s, pid)
         # on a live waiting list, or checked in alone waiting for a partner
         out["waiting"] = app.waiting_for(pid)
@@ -3871,7 +3996,12 @@ def phone(app, key, op, d, post, origin="", code=""):
         if not ours:
             raise PermissionError("Pause und Gehen sagst du hier bitte am Eingang.")
         if op == "rest":
+            e = app.store.entrants.get(d["eid"])
+            at_table = bool(e) and app.entrant_status(e) == "playing"
             app.act("system", "set_resting", {"entrant_id": d["eid"], "resting": bool(d.get("on"))}, actor="phone")
+            if at_table:
+                # at the table it is a break once this match is over
+                toast = "rest_after_on" if d.get("on") else "rest_after_off"
         else:
             # coming back to a full cup: the back of the live list, not the
             # place somebody waiting has taken since
@@ -3931,6 +4061,16 @@ def phone(app, key, op, d, post, origin="", code=""):
     elif op == "withdraw_claim":
         r = app.act("system", "score_withdraw", {"person_id": pid, "claim_id": d.get("id")}, actor="phone")
         toast = "withdrawn" if r["withdrawn"] else "gone"
+    elif op == "not_played":
+        app.act("system", "not_played", {"person_id": pid}, actor="phone")
+        toast = "not_played"
+    elif op == "table_free":
+        app.act("system", "table_free", {"person_id": pid, "table": d.get("table")}, actor="phone")
+        toast = "table_free"
+    elif op == "leave_now":
+        r = app.act("system", "leave_now", {"person_id": pid}, actor="phone")
+        out["other"] = r["other"]
+        toast = "leave_now"
     elif op == "no_show":
         r = app.act("system", "no_show", {"person_id": pid}, actor="phone")
         out["rested"] = r["rested"]
