@@ -65,12 +65,20 @@ function fit() {
 function tick() { const d = new Date(); $('sub').textContent = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); }
 setInterval(tick, 15000);
 
+/* A wall for one room: /board?cup=<id> (or several, comma-separated) shows
+   only those cups — two cups in two rooms, each with its own screen. The
+   console's Links hand out one such link per cup. */
+const ONLY = (new URLSearchParams(location.search).get('cup') || '').split(',').filter(Boolean);
+const mine = id => !ONLY.length || ONLY.includes(id);
+
 function render(S) {
   $('title').textContent = S.event.name || '';
-  const bs = (S.board || []);
+  const bs = (S.board || []).filter(b => mine(b.cup_id));
   tick();
   if (!bs.length) {
-    $('cups').innerHTML = `<div class="cup"><h2>Noch läuft nichts</h2></div>`;
+    const only = ONLY.length === 1 && (S.cups || []).find(c => c.id === ONLY[0]);
+    $('cups').innerHTML = `<div class="cup"><h2><b>${esc(only ? only.name : 'Noch läuft nichts')}</b></h2>${
+      only ? '<div class="list"><div class="col"><div class="q"><span class="w" style="color:var(--ink-2)">Noch läuft nichts</span></div></div></div>' : ''}</div>`;
     $('note').textContent = '';
     return;
   }
@@ -89,7 +97,7 @@ function render(S) {
       && Date.now() / 1000 - m.started_ts > b.overdue_after;
     const cols = colsFor(b.playing.length, shared);
     const now = b.playing.map(m => `<div class="now"><div class="s">
-      <div class="t">${late(m) ? 'Ergebnis eintragen!' : m.challenge ? 'Forderung' : 'Jetzt'}</div>
+      <div class="t">${late(m) ? 'Ergebnis eintragen!' : m.challenge ? 'Forderung' : shared ? '' : 'Jetzt'}</div>
       <div class="p"><span>${esc(nm(m.a))}</span><span>${esc(nm(m.b))}</span></div></div>
       <div class="no" aria-label="Tisch ${m.table}">${m.table}</div></div>`).join('')
       || `<div class="now idle"><div class="t">&nbsp;</div><div class="p">Noch kein Spiel</div></div>`;
@@ -100,7 +108,7 @@ function render(S) {
         ${when(r) ? `<span class="e when">${esc(when(r))}</span>` : ''}
       </div>`).join('');
     return `<div class="cup">
-      <h2>${esc(cup ? cup.name : (S.event.name || 'Heute'))}
+      <h2><b>${esc(cup ? cup.name : (S.event.name || 'Heute'))}</b>
         <span>${esc(b.tables_label)}</span></h2>
       <div class="live" data-cols="${cols}" style="--cols:${cols}">${now}</div>
       <div class="list" data-total="${b.total}" style="--qcols:${qcols}"><div class="col">${rows || '<div class="q"><span class="w" style="color:var(--ink-2)">Niemand wartet</span></div>'}</div>${'<div class="col"></div>'.repeat(qcols - 1)}</div>
@@ -135,9 +143,10 @@ function howTo(S, bs) {
   const qr = code ? `/api/qr.svg?u=${encodeURIComponent(location.origin + '/checkin?v=' + code)}` : '';
   // how full each cup with a limit is, once the doors are open: the part of
   // the door poster that cannot be printed ("Doppel: 14 von 16 · Warteliste 2")
-  const counts = S.cups.filter(c => c.door && rule(c, 'self_checkin')).map(c =>
+  const counts = S.cups.filter(c => c.door && rule(c, 'self_checkin') && mine(c.id)).map(c =>
     `${c.name}: ${c.door.taken} von ${c.door.max}` + (c.door.waiting ? ` · Warteliste ${c.door.waiting}` : ''));
-  if (counts.length) steps.push(['Plätze', counts.join(' · ')]);
+  // one line per cup, so a line never breaks in the middle of one
+  if (counts.length) steps.push(['Plätze', counts.join('\n')]);
   const html = `${qr ? `<img src="${qr}" alt="" onerror="this.remove()">` : ''}
     <ol>${steps.map(([h, t]) => `<li><b>${esc(h)}</b>${esc(t)}</li>`).join('')}</ol>`;
   if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }

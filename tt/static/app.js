@@ -2760,6 +2760,8 @@ function tabLinks() {
         <span class="key">${base}/a/${esc(S.keys.admin || '')}${t}</span></div>
       <div class="drow" style="--cols:170px 1fr"><span>Wall display</span>
         <span class="key">${base}/board${t}</span></div>
+      ${S.cups.length > 1 ? S.cups.map(c => `<div class="drow" style="--cols:170px 1fr"><span>Wall — ${esc(c.name)}</span>
+        <span class="key">${base}/board?cup=${encodeURIComponent(c.id)}${t ? '&' + t.slice(1) : ''}</span></div>`).join('') : ''}
     </div>
     ${why('No accounts, no logins. Keep the referee link to the people running tables — ' +
           'anyone who has it can enter results. The door link is for whoever lets people in: ' +
@@ -2778,7 +2780,10 @@ function tabLinks() {
       <a href="/print?base=${encodeURIComponent(base + '/')}" target="_blank"
         ><button>Poster for the live link</button></a>
       <a href="/board${S.keys.door ? '?d=' + encodeURIComponent(S.keys.door) : ''}" target="_blank"><button>Open the wall display</button></a>
+      ${S.cups.length > 1 ? S.cups.map(c => `<a href="/board?cup=${encodeURIComponent(c.id)}${S.keys.door ? '&d=' + encodeURIComponent(S.keys.door) : ''}" target="_blank"
+        ><button>Wall: ${esc(c.name)}</button></a>`).join('') : ''}
     </div>
+    ${S.cups.length > 1 ? `<p class="sub">Cups in different rooms: open one wall per room with just its cup. The wall for all cups stays as it is.</p>` : ''}
     ${why('The event poster carries the name, the date, the venue and a QR code — that is ' +
           'the one for the noticeboard beforehand. The live-link poster is the plain one for ' +
           'the wall on the night. Both point at the same permanent URL, which serves the ' +

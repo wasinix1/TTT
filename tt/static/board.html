@@ -67,6 +67,16 @@ body.sim .sig::after{content:"SIM";font:800 2.4vh/1 var(--syne);color:var(--red)
    a cup on three tables has no room left for its queue */
 .cups.shared .now .p{font-size:2.6vh}
 .cups.shared .now .no{font-size:8vh}
+/* two cups side by side: the cup's name on one line, and tables that only
+   say something above the names when there is something to say (a result
+   to enter, a challenge) — a red table is "now" already. What that frees
+   goes to the line, which is what everybody waiting looks for */
+.cups.shared .cup h2{font-size:4.6vh;white-space:nowrap}
+.cups.shared .cup h2 b{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.cups.shared .now{padding-top:1.3vh;padding-bottom:1.4vh}
+.cups.shared .now .t:empty{display:none}
+.cups.shared .now .t:empty + .p{margin-top:0}
+.cups.shared .live{padding:2.2vh 0 1.4vh}
 
 /* the queue: one or two columns (board.js fills them in order), one line per
    match when it fits. Both sides read the same; only the "vs" is quiet, and
@@ -130,7 +140,7 @@ button.mark:focus-visible{outline:2px solid var(--red);outline-offset:4px}
 .how[hidden]{display:none}
 .how img{height:9vh;width:9vh;border-radius:.8vh;background:#fff;flex:none}
 .how ol{display:flex;gap:2.2vw;margin:0;padding:0;list-style:none;flex:1;min-width:0}
-.how li{flex:1;min-width:0;font:600 1.9vh/1.25 var(--grot)}
+.how li{flex:1;min-width:0;font:600 1.9vh/1.25 var(--grot);white-space:pre-line}
 .how li b{display:block;font-weight:700;font-size:1.45vh;letter-spacing:.12em;text-transform:uppercase;opacity:.7;margin-bottom:.4vh}
 /* a tall screen sizes by its short side, like the rest of the wall: in vh the
    strip would read bigger than the names on the tables */
