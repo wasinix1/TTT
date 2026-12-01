@@ -506,6 +506,34 @@ def no_show(app, p):
     return {"rested": [s.entrant_name(e) for e in gone]}
 
 
+def leave_now(app, p):
+    """"Ich muss jetzt weg" from a table (round 2): the match never counts,
+    the table goes to whoever is next, the other side is first in line —
+    through no fault of theirs — and whoever had to go is on a break until
+    they say they are back. Only where players take their own breaks, and
+    not over a result somebody has already entered: that is answered
+    first."""
+    s = app.store
+    m, side = live_match(s, p["person_id"])
+    if not m:
+        raise ValueError("Ihr steht gerade an keinem Tisch.")
+    if not s.match_rule(m, "self_checkin"):
+        raise ValueError("Sag das hier bitte am Eingang.")
+    if s.open_claims(m):
+        raise ValueError("Es ist schon ein Ergebnis eingetragen — bitte erst bestätigen oder korrigieren.")
+    other = "b" if side == "a" else "a"
+    gone = side_entrants(s, m, side)
+    stayed = side_entrants(s, m, other)
+    f = s.formats.get(m.format_id)
+    if stayed and f and f.uses_queue():
+        s.append("queue_front", {"entrant_ids": stayed})
+    for eid in gone:
+        if eid in s.entrants:
+            s.append("rest_set", {"entrant_id": eid, "resting": True})
+    app.op_put_back({"match_id": m.id, "front": False})
+    return {"other": [s.entrant_name(e) for e in stayed]}
+
+
 def drop_unentered(app, now):
     """Open play's backup for a result nobody entered at all: a match still
     on its table `void_after_min` minutes after it started running long

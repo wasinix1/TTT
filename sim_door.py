@@ -893,6 +893,48 @@ def test_taken_off_goes_to_the_front():
     shutil.rmtree(d)
 
 
+def test_pause_after_and_leaving_now():
+    print("\n[round 2: at a table — a break after this match, or leaving now]")
+    app, d = fresh()
+    s = app.store
+    cup = doubles_night(app, tables=1)
+    keys = {}
+    for i in range(5):
+        k, e, _ = pair_in(app, cup, f"T{i} Alt", f"U{i} Berg")
+        keys[e] = k
+    m = on_table(app)
+    a, b = m.entrant_a, m.entrant_b
+    hall(app, keys[a], "rest", {"eid": a, "on": 1})
+    check(m.status == "live" and s.tables[m.table].match_id == m.id, "a break asked for at the table keeps the match going")
+    finish(app, m)
+    m2 = on_table(app)
+    check(a not in (m2.entrant_a, m2.entrant_b) and a in s.opted_out, "and starts once it is over: they are not called")
+    hall(app, keys[a], "rest", {"eid": a, "on": ""})
+    x, y = m2.entrant_a, m2.entrant_b
+    hall(app, keys[x], "score", {"games": [[11, 7], [11, 5]]})
+    check(raises(lambda: hall(app, keys[x], "leave_now")), "not over a result already entered")
+    check(m2.status == "live", "which stays as it was")
+    shutil.rmtree(d)
+    # a clean table this time
+    app, d = fresh()
+    s = app.store
+    cup = doubles_night(app, tables=1)
+    keys = {}
+    for i in range(5):
+        k, e, _ = pair_in(app, cup, f"T{i} Alt", f"U{i} Berg")
+        keys[e] = k
+    m = on_table(app)
+    x, y = m.entrant_a, m.entrant_b
+    r = hall(app, keys[x], "leave_now")
+    check(m.status != "live" and not any(t.match_id == m.id for t in s.tables.values()),
+          "leaving now gives the table back; the match never counts")
+    check(not s.matches[m.id].winner, "no winner is written")
+    check(x in s.opted_out, "whoever had to go is on a break")
+    m2 = on_table(app)
+    check(y in (m2.entrant_a, m2.entrant_b), "the other side plays next, ahead of everyone waiting")
+    shutil.rmtree(d)
+
+
 def test_a_table_goes_after_its_match():
     print("\n[fairness: taking a table away never takes a match away]")
     app, d = fresh()
@@ -948,6 +990,7 @@ def run():
     test_no_instant_rematch()
     test_taken_off_goes_to_the_front()
     test_a_table_goes_after_its_match()
+    test_pause_after_and_leaving_now()
 
 
 if __name__ == "__main__":

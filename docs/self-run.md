@@ -213,6 +213,12 @@ A newer call replaces the older one on the lock screen.
   itself once they have been called and it has been up five minutes.
 - **Results:** *gewonnen / gewinnt* green and *verloren / verliert* red in
   the headline of every card that asks to confirm or correct a result.
+- **At the table** (cups where players take their own breaks): *Pause nach
+  diesem Spiel* keeps the match going and starts the break once it is over;
+  *Doch nicht* takes it back. *Wir müssen jetzt weg* asks once more, then
+  calls the match off (it never counts), puts the other side first in
+  line and the leavers on a break. Not once a result has been entered:
+  that is confirmed or corrected first.
 - **Removing a table** with a match on it lets that match finish: the
   console tile, the setup list and the wall say *last match here*, and the
   table goes as soon as the result is in.

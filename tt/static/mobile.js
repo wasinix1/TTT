@@ -110,6 +110,10 @@ const STR = {
     tgOffer: 'We’ll message you on Telegram when you’re up and when your table is free.', tgGo: 'Table calls on Telegram',
     claimBy: b => `${b} reported a result`, claimQ: (w, a, b) => `${w ? 'You win' : 'You lose'} ${a}:${b} — right?`,
     yes: 'Right', no: 'Not right',
+    paAfter: 'Break after this match', paAfterOn: () => 'Your break starts after this match.',
+    lvGo: () => 'We have to go now', lvH: () => 'You have to go now?',
+    lvQ: (o) => `The match is called off and doesn’t count. ${o} play next; you’re on a break.`,
+    lvYes: () => 'Yes, we have to go', lvNo: 'Never mind',
     pause: 'Break', back: 'I’m back', leave: 'I’m going home', stay: 'Still here',
     leaveQ: 'Going home? Your open matches go to your opponents as walkovers.',
     evening: 'Your evening', stillToPlay: 'Still to play', w: 'W', l: 'L',
@@ -226,7 +230,7 @@ const STR = {
          fix_same: 'That’s what was entered', fix_sent: 'Sent — the other side confirms', fix_agreed: 'Corrected ✓',
          fix_disputed: 'That doesn’t match theirs — tell the organisers', rest_on: 'On a break — you won’t be called', rest_off: 'Welcome back — you’re in the line', leave_on: 'Signed out — safe home', leave_off: 'Glad you’re still here',
          sent: 'Sent — the other side confirms', agreed: 'Entered ✓', disputed: 'That doesn’t match — enter it again, both of you',
-         stale: 'Already entered', gone: 'Already settled', withdrawn: 'Taken back', no_show: 'Table freed', in: 'You’re in ✓',
+         stale: 'Already entered', gone: 'Already settled', withdrawn: 'Taken back', no_show: 'Table freed', leave_now: 'Called off — you’re on a break', rest_after_on: 'Break after this match ✓', rest_after_off: 'No break after all', in: 'You’re in ✓',
          waiting: 'Looking for a partner — we’ll let you know',
          waitlist: 'Full — you’re on the waiting list', unwait: 'Off the waiting list',
          challenge_open: 'Challenge sent — they have 10 minutes', challenge_accepted: 'Accepted ⚔️',
@@ -285,6 +289,10 @@ const STR = {
     tgOffer: 'Wir schreiben dir auf Telegram — wenn du gleich dran bist, und wenn dein Tisch frei ist.', tgGo: 'Tischaufrufe aufs Handy',
     claimBy: b => `${b} meldet ein Ergebnis`, claimQ: (w, a, b) => `${w ? 'Du gewinnst' : 'Du verlierst'} ${a}:${b} — stimmt das?`,
     yes: 'Stimmt', no: 'Stimmt nicht',
+    paAfter: 'Pause nach diesem Spiel', paAfterOn: pl => pl ? 'Nach diesem Spiel habt ihr Pause.' : 'Nach diesem Spiel hast du Pause.',
+    lvGo: pl => pl ? 'Wir müssen jetzt weg' : 'Ich muss jetzt weg', lvH: pl => pl ? 'Ihr müsst jetzt weg?' : 'Du musst jetzt weg?',
+    lvQ: (o, pl) => `Das Spiel wird abgebrochen und zählt nicht. ${o} ${/ & /.test(o) ? 'sind' : 'ist'} als Nächstes dran, ${pl ? 'ihr habt' : 'du hast'} Pause.`,
+    lvYes: pl => pl ? 'Ja, wir müssen weg' : 'Ja, ich muss weg', lvNo: 'Doch nicht',
     pause: 'Pause', back: 'Ich bin wieder da', leave: 'Ich gehe heim', stay: 'Doch noch da',
     leaveQ: 'Gehst du für heute? Deine offenen Spiele gehen dann kampflos an deine Gegner:innen.',
     evening: 'Dein Abend', stillToPlay: 'Noch zu spielen', w: 'S', l: 'N',
@@ -385,7 +393,7 @@ const STR = {
          fix_same: 'So ist es schon eingetragen', fix_sent: 'Gesendet — die andere Seite bestätigt', fix_agreed: 'Korrigiert ✓',
          fix_disputed: 'Passt nicht zur anderen Seite — sag der Orga Bescheid', rest_on: 'Pause — wir rufen dich nicht auf', rest_off: 'Willkommen zurück', leave_on: 'Gute Heimfahrt!', leave_off: 'Schön, dass du noch da bist',
          sent: 'Gesendet — die andere Seite bestätigt', agreed: 'Eingetragen ✓', disputed: 'Passt nicht zusammen — tragt es beide nochmal ein',
-         stale: 'Schon eingetragen', gone: 'Schon erledigt', withdrawn: 'Zurückgezogen', no_show: 'Tisch frei', in: 'Du bist dabei ✓',
+         stale: 'Schon eingetragen', gone: 'Schon erledigt', withdrawn: 'Zurückgezogen', no_show: 'Tisch frei', leave_now: 'Abgebrochen — ihr habt Pause', rest_after_on: 'Nach diesem Spiel: Pause ✓', rest_after_off: 'Doch keine Pause', in: 'Du bist dabei ✓',
          waiting: 'Partner:in gesucht — wir sagen Bescheid' ,
          waitlist: 'Voll — ihr steht auf der Warteliste', unwait: 'Von der Warteliste genommen',
          challenge_open: 'Gefordert — sie haben 10 Minuten', challenge_accepted: 'Angenommen ⚔️',
@@ -1229,13 +1237,31 @@ function intro() {
    the Mini App has always had them. */
 const ownBreaks = (v, eid) => !(v && v.rules && v.rules.breaks) || v.rules.breaks.includes(eid);
 
+/* At a table, where players take their own breaks (round 2): a break that
+   starts once this match is over, and — asked once more — leaving now,
+   which gives the table back and puts the other side first in line. */
+function away(v, x, entered) {
+  if (!ownBreaks(v, x.eid)) return '';
+  const me = (S.entrants || []).find(e => e.id === x.eid);
+  const pl = !!me && me.player_ids.length > 1;
+  if (ui.leaveAsk === x.eid) return `<div class="leaveq"><b>${esc(L.lvH(pl))}</b>
+      <p>${esc(L.lvQ(nice(x.opponent), pl))}</p>
+      <div class="acts"><button class="btn red wide" data-act="leave-now">${esc(L.lvYes(pl))}</button>
+        <button class="btn ghost" data-act="leave-ask" data-eid="">${esc(L.lvNo)}</button></div></div>`;
+  const resting = !!me && me.resting;
+  return `<div class="away">${resting
+      ? `<span class="note">${esc(L.paAfterOn(pl))}</span><button class="link" data-act="rest" data-eid="${esc(x.eid)}" data-on="">${esc(L.lvNo)}</button>`
+      : `<button class="link" data-act="rest" data-eid="${esc(x.eid)}" data-on="1">${esc(L.paAfter)}</button>`}${
+    entered ? '' : `<button class="link" data-act="leave-ask" data-eid="${esc(x.eid)}">${esc(L.lvGo(pl))}</button>`}</div>`;
+}
+
 function actionButtons(v, x, offer) {
   if (x.state === 'playing') {
     // the other side never came: offered once they have had time to
     const after = (v.no_show_after || 180), now = Date.now() / 1000 + skew;
     const noShow = x.since && now - x.since > after
       ? `<button class="btn ghost small" data-act="no-show" data-opp="${esc(nice(x.opponent))}">${esc(L.noShow)}</button>` : '';
-    if (!v.scores) return noShow ? `<div class="acts">${noShow}</div>` + offer : offer;
+    if (!v.scores) return (noShow ? `<div class="acts">${noShow}</div>` : '') + away(v, x, false) + offer;
     const mine = (v.reported || []).find(c => !c.fix);
     const line = mine && (mine.counts_at ? L.reportedAuto(scoreLine(mine.games), hhmm(mine.counts_at))
       : SHELL === 'tg' ? L.reported(scoreLine(mine.games), nice(x.opponent)) : L.reportedWait(scoreLine(mine.games)));
@@ -1249,7 +1275,7 @@ function actionButtons(v, x, offer) {
     return dline + (mine
       ? `<div class="acts"><p class="note">${esc(line)}</p>
           <button class="btn ghost small" data-act="withdraw" data-id="${esc(mine.id)}">${esc(L.withdraw)}</button></div>`
-      : `<div class="acts"><button class="btn red wide" data-act="pad">${esc(L.report)}</button>${noShow}</div>`) + offer;
+      : `<div class="acts"><button class="btn red wide" data-act="pad">${esc(L.report)}</button>${noShow}</div>`) + away(v, x, !!mine) + offer;
   }
   if (!ownBreaks(v, x.eid)) return offer;
   if (x.state === 'waiting' || x.state === 'drawn' || x.state === 'entered')
@@ -2444,6 +2470,8 @@ document.addEventListener('click', async e => {
   if (a === 'appeal') { buzz('light'); return openPad(d.m); }
   if (a === 'unconf-ok') { store.set(SEEN_KEY(), [...new Set([...(store.get(SEEN_KEY()) || []), d.m])]); return render(); }
   if (a === 'ch-to') return void act('challenge', { to: d.to });
+  if (a === 'leave-ask') { ui.leaveAsk = d.eid || null; return render(); }
+  if (a === 'leave-now') { ui.leaveAsk = null; return void act('leave_now', {}); }
   if (a === 'chs-open') return void openChs(d.eid);
   if (a === 'chs-close') return void closeChs();
   if (a === 'chs-clear') { if (chs) { chs.pick = null; drawChs(); } return; }

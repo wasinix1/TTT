@@ -1859,6 +1859,9 @@ class App:
     def op_no_show(self, p):
         return play.no_show(self, p)
 
+    def op_leave_now(self, p):
+        return play.leave_now(self, p)
+
     def op_score_fix(self, p):
         return play.fix(self, p)
 
@@ -3344,7 +3347,7 @@ OP_LEVEL = {
     "admit": 2, "add_registration": 2, "remove_entrant": 2, "remove_entrants": 2, "update_person": 2, "remove_person": 2, "add_from_directory": 2,
     "tg_connect": 2, "tg_disconnect": 2, "tg_send": 2, "tg_door_link": 2, "tg_read": 2,
     "tg_register": 3, "tg_join": 3, "self_join": 3, "tg_attach": 3, "tg_link": 3, "tg_detach": 3, "tg_rsvp": 3,
-    "score_claim": 3, "score_answer": 3, "score_withdraw": 3, "no_show": 3, "checkin": 3,
+    "score_claim": 3, "score_answer": 3, "score_withdraw": 3, "no_show": 3, "leave_now": 3, "checkin": 3,
     "score_fix": 3, "claim_dismiss": 1,
     "leave_list": 3, "release_no_shows": 2, "challenge": 3, "challenge_answer": 3, "ref_challenge": 1, "ref_challenge_cancel": 1, "to_waitlist": 2, "take_in": 2,
 }
@@ -3988,7 +3991,12 @@ def phone(app, key, op, d, post, origin="", code=""):
         if not ours:
             raise PermissionError("Pause und Gehen sagst du hier bitte am Eingang.")
         if op == "rest":
+            e = app.store.entrants.get(d["eid"])
+            at_table = bool(e) and app.entrant_status(e) == "playing"
             app.act("system", "set_resting", {"entrant_id": d["eid"], "resting": bool(d.get("on"))}, actor="phone")
+            if at_table:
+                # at the table it is a break once this match is over
+                toast = "rest_after_on" if d.get("on") else "rest_after_off"
         else:
             # coming back to a full cup: the back of the live list, not the
             # place somebody waiting has taken since
@@ -4048,6 +4056,10 @@ def phone(app, key, op, d, post, origin="", code=""):
     elif op == "withdraw_claim":
         r = app.act("system", "score_withdraw", {"person_id": pid, "claim_id": d.get("id")}, actor="phone")
         toast = "withdrawn" if r["withdrawn"] else "gone"
+    elif op == "leave_now":
+        r = app.act("system", "leave_now", {"person_id": pid}, actor="phone")
+        out["other"] = r["other"]
+        toast = "leave_now"
     elif op == "no_show":
         r = app.act("system", "no_show", {"person_id": pid}, actor="phone")
         out["rested"] = r["rested"]
