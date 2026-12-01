@@ -317,7 +317,9 @@ const STR = {
          challenge_played: 'Schon gespielt', challenge_gone: 'Die ist erledigt', challenge_on: 'Läuft schon' },
   },
 };
-let LANG = SHELL === 'tg' ? 'de' : 'en';
+// the phone's own language: German phones get German, like the wall and the
+// bot; anything else English
+let LANG = SHELL === 'tg' || /^de\b/i.test((navigator.languages || [navigator.language || ''])[0] || '') ? 'de' : 'en';
 let L = STR[LANG];
 
 /* The console's labels as a player says them — tt/bot.py label_de, ported. */
