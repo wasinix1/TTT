@@ -2696,7 +2696,9 @@ def test_a_wrong_result_can_be_corrected():
         ok = True
     check(ok, "nobody corrects a match they did not play")
     s.clock = lambda: time.time() + 3600
-    check(not phone_in_hall(app, ka2, "", {}, False)["fixable"], "and after half an hour it is the organisers' again")
+    rs = phone_in_hall(app, ka2, "", {}, False)["mine_results"]
+    check(any(r["match_id"] == m2.id and r["appeal"] for r in rs),
+          "an hour later it can still be appealed from their own list: all evening (round 2)")
     shutil.rmtree(d)
 
 

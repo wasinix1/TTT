@@ -799,6 +799,10 @@ class Store:
             # so every screen can say what this was rather than showing a
             # whitewash somebody has to explain
             m.meta["walkover"] = p["walkover"]
+        if p.get("how"):
+            # agreed, timed (the wait ran out) or corrected: a result that
+            # counted on the clock is the one its other side may not know of
+            m.meta["how"] = p["how"]
         m.games = [list(g) for g in p["games"]]
         m.winner = p.get("winner") or decide_winner(m.games, m.scoring)
         was_done = m.status == "done"

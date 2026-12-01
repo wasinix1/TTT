@@ -141,25 +141,57 @@ def side_in(store, m, person_id):
     return "a" if pids & set(m.side_a) else "b" if pids & set(m.side_b) else None
 
 
-def fixable(store, person_id, now=None):
-    """The one result this person may still correct from their phone: their
-    latest, finished inside FIX_WINDOW, in a cup where players enter their
-    own scores, and an actual game (not a walkover or a bye)."""
-    now = now or store.clock()
-    best = None
+def correctable(store, person_id):
+    """Every result of this person's tonight they may still correct from
+    their phone, newest first: an actual game (not a walkover or a bye), in a
+    cup where players enter their own scores. All evening — a result counts
+    after two minutes of silence, so whoever missed those two minutes must
+    still be able to say it is wrong (round 2)."""
     pids = player_ids(store, person_id)
-    for m in store.matches.values():
-        if m.status != "done" or not (pids & set(m.players())) or not m.done_ts:
+    out = [m for m in store.matches.values()
+           if m.status == "done" and m.done_ts and pids & set(m.players())
+           and not m.meta.get("walkover") and not m.meta.get("bye") and m.games
+           and store.match_rule(m, "player_scores")]
+    return sorted(out, key=lambda m: -m.done_ts)
+
+
+def fixable(store, person_id, match_id=None, now=None):
+    """The result this person may correct: the one named, or their latest."""
+    for m in correctable(store, person_id):
+        if match_id is None or m.id == match_id:
+            return m, side_in(store, m, person_id)
+    return None, None
+
+
+def my_results(app, person_id):
+    """This person's results tonight, for their own list: each the way
+    round they played it, whether it counted without their side saying
+    anything (the two minutes ran out), and their own correction if one is
+    waiting. Walkovers and byes are listed but cannot be appealed."""
+    s = app.store
+    pids = player_ids(s, person_id)
+    ok = {m.id for m in correctable(s, person_id)}
+    out = []
+    for m in sorted(s.matches.values(), key=lambda m: -(m.done_ts or 0)):
+        if m.status != "done" or not pids & set(m.players()):
             continue
-        if not best or m.done_ts > best.done_ts:
-            best = m
-    if not best or now - best.done_ts > FIX_WINDOW:
-        return None, None
-    if best.meta.get("walkover") or best.meta.get("bye") or not best.games:
-        return None, None
-    if not store.match_rule(best, "player_scores"):
-        return None, None
-    return best, side_in(store, best, person_id)
+        side = side_in(s, m, person_id)
+        timed = next((c for c in s.claims.values() if c["match_id"] == m.id
+                      and c["state"] == "timed" and not c.get("fix")), None)
+        sent = next((c for c in s.open_fixes(m) if c["side"] == side), None)
+        g = mine(m.games, side)
+        won = m.winner == side
+        cup = s.cup_of_format(s.formats.get(m.format_id))
+        out.append({"match_id": m.id, "opponent": app.side_name(m, "b" if side == "a" else "a"),
+                    "games": g, "won": won, "walkover": bool(m.meta.get("walkover")),
+                    "cup": s.cups[cup].name if cup in s.cups else "",
+                    "done_ts": m.done_ts, "appeal": m.id in ok,
+                    # counted on the clock, and not on this side's word
+                    "unconfirmed": bool(timed) and timed["side"] != side,
+                    "fix_sent": {"id": sent["id"], "games": mine(sent["games"], side)} if sent else None,
+                    "bo": m.scoring.best_of, "need": m.scoring.games_to_win(),
+                    "pts": m.scoring.points_to, "sets": m.scoring.sets_only()})
+    return out
 
 
 def pending(app, person_id):
@@ -173,12 +205,13 @@ def pending(app, person_id):
     def add(m, side, c, auto):
         view = mine(c["games"], side)
         won = sum(1 for x, y in view if x > y)
-        item = {"id": c["id"], "by": app.side_name(m, c["side"]), "games": view,
+        item = {"id": c["id"], "match_id": m.id, "by": app.side_name(m, c["side"]), "games": view,
                 "sets": [won, len(view) - won],
                 "counts_at": c["ts"] + auto * 60 if auto else None}
         if c.get("fix"):
             item.update(fix=True, was=mine(m.games, side),
-                        opponent=app.side_name(m, "b" if side == "a" else "a"))
+                        opponent=app.side_name(m, "b" if side == "a" else "a"),
+                        done_ts=m.done_ts)
         (own if c["side"] == side else ask).append(item)
 
     m, side = live_match(s, person_id)
@@ -186,11 +219,30 @@ def pending(app, person_id):
         auto = int(s.match_rule(m, "score_auto_min") or 0)
         for c in s.open_claims(m):
             add(m, side, c, auto)
-    f, fside = fixable(s, person_id)
-    if f:
+    for f in correctable(s, person_id):
+        fside = side_in(s, f, person_id)
         for c in s.open_fixes(f):
             add(f, fside, c, 0)
     return ask, own
+
+
+def disputed(app, person_id):
+    """The last word on this person's match on its table, when it was "that
+    is not right": both sides are to enter it again, and both are told so
+    until one of them does. None once a new report is open."""
+    s = app.store
+    m, side = live_match(s, person_id)
+    if not m or s.open_claims(m):
+        return None
+    cs = [c for c in s.claims.values() if c["match_id"] == m.id and c["qseq"] == m.queued_seq
+          and not c.get("fix") and c["state"] in ("disputed", "agreed", "withdrawn", "replaced")]
+    if not cs:
+        return None
+    c = max(cs, key=lambda c: c["id"])
+    if c["state"] != "disputed":
+        return None
+    return {"by": app.side_name(m, c["side"]), "mine": c["side"] == side,
+            "games": mine(c["games"], side)}
 
 
 def fix_view(app, person_id):
@@ -204,7 +256,7 @@ def fix_view(app, person_id):
             "games": mine(m.games, side), "bo": m.scoring.best_of,
             "sets": m.scoring.sets_only(),
             "pts": m.scoring.points_to, "need": m.scoring.games_to_win(),
-            "until": m.done_ts + FIX_WINDOW}
+            "until": None}
 
 
 # ---------------------------------------------------------------- the ops
@@ -356,8 +408,8 @@ def fix(app, p):
       agreed   the other side had asked for the same correction
       disputed the other side had asked for a different one"""
     s = app.store
-    m, side = fixable(s, p["person_id"])
-    if not m or m.id != p.get("match_id"):
+    m, side = fixable(s, p["person_id"], p.get("match_id"))
+    if not m:
         raise ValueError("that result can't be corrected from here any more — ask the organisers")
     games = canon(mine(reported_games(p, m.scoring) or [], side))
     if not games or not decide_winner(games, m.scoring) or any(not (0 <= x <= 99) for g in games for x in g):

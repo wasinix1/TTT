@@ -133,6 +133,20 @@ const STR = {
     reportedAuto: (s, t) => `Reported ${s} — counts at ${t} unless they object`, reportedWait: s => `Reported ${s} — waiting for the other side`,
     padNoteAuto: (o, m) => `${o} confirms, or it counts after ${m} min.`,
     setsNote: 'Tap the result, your sets first.', addPoints: 'Enter points instead',
+    // the result in three steps: who won, the losers' sets, one sentence to check
+    rWho: 'Who won?', rYou: pl => pl ? 'you two' : 'you', rTable: (t, bo) => [t, 'Best of ' + bo].filter(Boolean).join(' · '),
+    rWon: (w, pl) => `${w} won`, rLost: l => `How many sets did ${l} win?`,
+    rCheck: 'Is that right?', rWins: pl => pl ? 'win' : 'wins', rAgainst: 'against',
+    rNoteAuto: (o, m, pl) => `${o} ${pl ? 'see' : 'sees'} it straight away. If nobody objects, it counts after ${m} minutes.`,
+    rNote: (o, pl) => `${o} ${pl ? 'confirm' : 'confirms'} it.`,
+    rSend: 'Yes, enter it', rBack: 'Back', rCancel: 'Cancel',
+    dMine: (o, won, sc, pl) => `You entered: you ${won ? 'win' : 'lose'} ${sc}. ${o} ${/ & /.test(o) ? 'say' : 'says'} that’s not right.`,
+    dTheirs: (o, won, sc, pl) => `${o} entered: you ${won ? 'win' : 'lose'} ${sc}. You said that’s not right.`,
+    dAgain: 'Enter it again together — what both of you enter counts.',
+    // what the other side sees
+    cBy: (b, pl) => `${b} entered the result`, cLost: (a, b, pl) => `You lost ${a}:${b}`,
+    cWon: (a, b, pl) => `You won ${a}:${b}`, cAt: (t, pl) => `Counts at ${t} unless you object.`,
+    cNoWon: pl => pl ? 'Not right — we won' : 'Not right — I won', cNo: 'Not right',
     // Fordern (plan 2)
     chH: 'Challenge', chNote: 'Pick who you want to play next. You keep your place in the line.',
     chGo: 'Challenge', chInBy: w => `${w} challenge you`, chInQ: 'To play you next, once it is your turn. No answer is a no.',
@@ -153,15 +167,19 @@ const STR = {
     iosAdd: 'On an iPhone: tap Share → Add to Home Screen, open TTT from there, and turn on calls.',
     callBlocked: 'Notifications are blocked for this page — allow them in your browser’s settings.',
     // what to do now, in a line
-    hWait: 'You’re in the line — this page and the wall show when you’re up. Stepping away? Tap Break, so nobody waits for you.',
-    hNext: 'Head over now, so the table isn’t kept waiting.',
-    hPlay: a => 'After the match, one of you enters the result here and the other confirms it' + (a ? `, or it counts after ${a} min.` : '.'),
-    hPlayDesk: 'Match over? Report the result to the ref or the desk right away.',
-    hRest: 'You won’t be called. Tap I’m back and you join the end of the line.',
-    hWaitDesk: 'You’re in the line — this page and the wall show when you’re up. Stepping away? Tell the desk.',
-    hRestDesk: 'You won’t be called. Tell the desk when you’re back.',
     // the evening in a few lines
     howLink: 'How tonight works', guideH: 'How tonight works', gotIt: 'Got it',
+    // the evening as three steps, the current one lit (round 2)
+    fSteps: ['Wait', 'Play', 'Result'],
+    fWait: own => own ? 'The wall and this phone call you. Stepping away? Tap Break.' : 'The wall and this phone call you. Stepping away? Tell the desk.',
+    fNext: own => own ? 'Need to step away? Tap Break now.' : '', fRest: () => '',
+    fPlay: sc => sc ? 'Afterwards one side enters the result.' : 'Afterwards, tell the ref or the desk the result.',
+    fMine: () => '',
+    fTheirs: 'Confirm the other side’s result above.',
+    // first visit: three rules, then gone (round 2)
+    iH: 'GAME MODE:', iCalled: 'You’re called — on the wall and here.',
+    iResult: sc => sc ? 'After the match one side enters the result, the other confirms.' : 'After the match, tell the ref or the desk the result.',
+    iBreak: 'Stepping away? Tap Break.', iOk: 'Got it',
     // the guide: a headline you get at a glance, then the detail
     gsPlay: 'Getting a match', gsAfter: 'After the match', gsIf: 'If something comes up',
     g1: ['Check in and you’re in the line', 'Nobody keeps a list.'],
@@ -178,8 +196,16 @@ const STR = {
     gBal: ['Matches even out', 'As the evening goes on, you mostly play people at your level tonight.'],
     gCh: ['Challenge somebody', 'Under Challenge, pick who you want to play next. Once they accept, you meet as soon as one of you is next in line — nobody skips the queue.'],
     // correcting your last result
-    fixLink: o => `Wrong result against ${o}?`, fixH: 'Correct the result', fixNote: o => `${o} confirms the correction — then it’s changed.`,
+    fixLink: o => `Wrong result against ${o}?`, fixH: 'Correct the result', fixNote: o => `${o} ${/ & /.test(o) ? 'confirm' : 'confirms'} the correction — then it’s changed.`,
     fixSent: s => `Correction sent: ${s} — waiting for the other side`,
+    // your results tonight, each one appealable (round 2)
+    mH: 'Your matches', mVs: o => 'against ' + o, mAppeal: 'Not right?', mUnconf: pl => 'counted without ' + (pl ? 'your' : 'your') + ' confirmation',
+    mFix: s => `Correction sent: ${s}`,
+    pH: pl => 'Counted without your confirmation', pLost: (o, sc, pl) => `You lost ${sc} against ${o}`,
+    pOk: 'That’s right', pNo: 'Not right',
+    fxBy: b => `${b} ${/ & /.test(b) ? 'want' : 'wants'} to correct a result`,
+    fxNow: (won, sc, pl) => `Should be: you ${won ? 'win' : 'lose'} ${sc}`,
+    fxWas: (won, sc, pl, t) => `Entered: you ${won ? 'win' : 'lose'} ${sc}` + (t ? ` · match at ${t}` : ''),
     fixBy: b => `${b} says your last result was wrong`, fixWas: g => `Entered: ${g}`, fixQ: (w, a, b) => `It should be ${a}:${b} — ${w ? 'you win' : 'you lose'}. Right?`,
     t: { push_on: 'Calls on ✓', push_off: 'Calls off',
          fix_same: 'That’s what was entered', fix_sent: 'Sent — the other side confirms', fix_agreed: 'Corrected ✓',
@@ -264,6 +290,18 @@ const STR = {
     reportedAuto: (s, t) => `Gemeldet: ${s} — zählt um ${t}, wenn niemand widerspricht`, reportedWait: s => `Gemeldet: ${s} — wartet auf die andere Seite`,
     padNoteAuto: (o, m) => `${o} bestätigt, sonst zählt es nach ${m} Min.`,
     setsNote: 'Tipp das Ergebnis, deine Sätze zuerst.', addPoints: 'Punkte nachtragen',
+    rWho: 'Wer hat gewonnen?', rYou: pl => pl ? 'ihr' : 'du', rTable: (t, bo) => [t, 'Best of ' + bo].filter(Boolean).join(' · '),
+    rWon: (w, pl) => `${w} ${pl ? 'haben' : 'hat'} gewonnen`, rLost: l => `Wie viele Sätze ${/ & /.test(l) ? 'haben' : 'hat'} ${l} geholt?`,
+    rCheck: 'Stimmt das?', rWins: pl => pl ? 'gewinnen' : 'gewinnt', rAgainst: 'gegen',
+    rNoteAuto: (o, m, pl) => `${o} ${pl ? 'sehen' : 'sieht'} es sofort. Sagt niemand etwas, zählt es nach ${m} Minuten.`,
+    rNote: (o, pl) => `${o} ${pl ? 'bestätigen' : 'bestätigt'} es.`,
+    rSend: 'Ja, eintragen', rBack: 'Zurück', rCancel: 'Abbrechen',
+    dMine: (o, won, sc, pl) => `${pl ? 'Ihr hattet' : 'Du hattest'} eingetragen: ${pl ? 'ihr' : 'du'} ${won ? (pl ? 'gewinnt' : 'gewinnst') : (pl ? 'verliert' : 'verlierst')} ${sc}. ${o} ${/ & /.test(o) ? 'sagen' : 'sagt'}: stimmt nicht.`,
+    dTheirs: (o, won, sc, pl) => `${o} ${/ & /.test(o) ? 'hatten' : 'hatte'} eingetragen: ${pl ? 'ihr' : 'du'} ${won ? (pl ? 'gewinnt' : 'gewinnst') : (pl ? 'verliert' : 'verlierst')} ${sc}. ${pl ? 'Ihr habt' : 'Du hast'} gesagt: stimmt nicht.`,
+    dAgain: 'Tragt es nochmal ein — zählt, wenn beide dasselbe eintragen.',
+    cBy: (b, pl) => `${b} ${pl ? 'haben' : 'hat'} eingetragen`, cLost: (a, b, pl) => `${pl ? 'Ihr habt' : 'Du hast'} ${a}:${b} verloren`,
+    cWon: (a, b, pl) => `${pl ? 'Ihr habt' : 'Du hast'} ${a}:${b} gewonnen`, cAt: (t, pl) => `Zählt um ${t}, wenn ${pl ? 'ihr' : 'du'} nichts ${pl ? 'sagt' : 'sagst'}.`,
+    cNoWon: pl => pl ? 'Stimmt nicht — wir haben gewonnen' : 'Stimmt nicht — ich habe gewonnen', cNo: 'Stimmt nicht',
     chH: 'Fordern', chNote: 'Such dir aus, gegen wen ihr als Nächstes spielen wollt. Euer Platz in der Reihe bleibt.',
     chGo: 'Fordern', chInBy: w => `${w} fordern euch`, chInQ: 'Als nächstes Spiel, sobald ihr dran seid. Keine Antwort heißt nein.',
     chYes: 'Annehmen', chNo: 'Nein', chOff: 'Absagen',
@@ -281,14 +319,16 @@ const STR = {
     callGo: 'Aufrufe einschalten', callOn: 'Aufrufe kommen auf dieses Handy', callOff: 'Ausschalten', orTg: 'oder über Telegram',
     iosAdd: 'Auf dem iPhone: Teilen → Zum Home-Bildschirm, TTT von dort öffnen und Aufrufe einschalten.',
     callBlocked: 'Mitteilungen sind für diese Seite blockiert — erlaube sie in den Browser-Einstellungen.',
-    hWait: 'Du bist in der Reihe — diese Seite und die Wand zeigen, wann du dran bist. Kurz weg? Tipp Pause, damit niemand auf dich wartet.',
-    hNext: 'Geh jetzt rüber, damit der Tisch nicht auf dich wartet.',
-    hPlay: a => 'Nach dem Spiel trägt eine Seite das Ergebnis hier ein, die andere bestätigt' + (a ? ` — sonst zählt es nach ${a} Min.` : '.'),
-    hPlayDesk: 'Spiel vorbei? Meldet das Ergebnis sofort beim Schiri oder bei der Orga.',
-    hRest: 'Du wirst nicht aufgerufen. Tipp „Ich bin wieder da“ und du stellst dich hinten an.',
-    hWaitDesk: 'Du bist in der Reihe — diese Seite und die Wand zeigen, wann du dran bist. Kurz weg? Sag am Eingang Bescheid.',
-    hRestDesk: 'Du wirst nicht aufgerufen. Sag am Eingang Bescheid, wenn du wieder da bist.',
     howLink: 'So läuft der Abend', guideH: 'So läuft der Abend', gotIt: 'Alles klar',
+    fSteps: ['Warten', 'Spielen', 'Ergebnis'],
+    fWait: own => own ? 'Wand und Handy rufen dich. Kurz weg? Pause tippen.' : 'Wand und Handy rufen dich. Kurz weg? Sag am Eingang Bescheid.',
+    fNext: own => own ? 'Musst du kurz weg? Dann jetzt Pause tippen.' : '', fRest: () => '',
+    fPlay: sc => sc ? 'Danach trägt eine Seite das Ergebnis ein.' : 'Danach das Ergebnis beim Schiri oder der Orga melden.',
+    fMine: () => '',
+    fTheirs: 'Bestätige oben das Ergebnis der anderen Seite.',
+    iH: 'SPIELMODUS:', iCalled: 'Du wirst aufgerufen — auf der Wand und hier.',
+    iResult: sc => sc ? 'Nach dem Spiel trägt eine Seite das Ergebnis ein, die andere bestätigt.' : 'Nach dem Spiel sagst du das Ergebnis beim Schiri oder der Orga.',
+    iBreak: 'Kurz weg? Pause tippen.', iOk: 'Verstanden',
     gsPlay: 'Ans Spielen', gsAfter: 'Nach dem Spiel', gsIf: 'Wenn was ist',
     g1: ['Eingecheckt heißt: in der Reihe', 'Niemand führt eine Liste.'],
     g1op: ['Eingecheckt heißt: in der Reihe', 'Noch nicht bereit oder kurz weg? Tipp „Pause“, dann „Ich bin wieder da“, sobald du bereit bist. Gehst du? Tipp „Ich gehe heim“.'],
@@ -302,8 +342,15 @@ const STR = {
     gDrop: ['Niemand trägt etwas ein?', 'Läuft ein Spiel viel zu lange, wird es gestrichen: Es zählt nicht, und ihr seid beide wieder in der Reihe.'],
     gBal: ['Ausgeglichene Spiele', 'Im Lauf des Abends spielst du meist gegen Leute auf deinem Niveau.'],
     gCh: ['Fordern', 'Unter „Fordern“ suchst du aus, gegen wen ihr als Nächstes spielen wollt. Nehmen sie an, spielt ihr, sobald einer von euch dran ist — niemand überholt die Reihe.'],
-    fixLink: o => `Falsches Ergebnis gegen ${o}?`, fixH: 'Ergebnis korrigieren', fixNote: o => `${o} bestätigt die Korrektur — dann wird es geändert.`,
+    fixLink: o => `Falsches Ergebnis gegen ${o}?`, fixH: 'Ergebnis korrigieren', fixNote: o => `${o} ${/ & /.test(o) ? 'bestätigen' : 'bestätigt'} die Korrektur — dann wird es geändert.`,
     fixSent: s => `Korrektur gesendet: ${s} — wartet auf die andere Seite`,
+    mH: 'Deine Spiele', mVs: o => 'gegen ' + o, mAppeal: 'Stimmt nicht?', mUnconf: pl => 'ohne ' + (pl ? 'eure' : 'deine') + ' Bestätigung gezählt',
+    mFix: s => `Korrektur gesendet: ${s}`,
+    pH: pl => 'Ohne ' + (pl ? 'eure' : 'deine') + ' Bestätigung gezählt', pLost: (o, sc, pl) => `${pl ? 'Ihr habt' : 'Du hast'} ${sc} gegen ${o} verloren`,
+    pOk: 'Passt', pNo: 'Stimmt nicht',
+    fxBy: b => `${b} ${/ & /.test(b) ? 'wollen' : 'will'} ein Ergebnis korrigieren`,
+    fxNow: (won, sc, pl) => `Richtig wäre: ${pl ? 'ihr' : 'du'} ${won ? (pl ? 'gewinnt' : 'gewinnst') : (pl ? 'verliert' : 'verlierst')} ${sc}`,
+    fxWas: (won, sc, pl, t) => `Eingetragen ist: ${pl ? 'ihr' : 'du'} ${won ? (pl ? 'gewinnt' : 'gewinnst') : (pl ? 'verliert' : 'verlierst')} ${sc}` + (t ? ` · Spiel von ${t}` : ''),
     fixBy: b => `${b} meldet einen Fehler im letzten Ergebnis`, fixWas: g => `Eingetragen: ${g}`, fixQ: (w, a, b) => `Richtig wäre ${a}:${b} — ${w ? 'du gewinnst' : 'du verlierst'}. Stimmt das?`,
     t: { push_on: 'Aufrufe an ✓', push_off: 'Aufrufe aus',
          fix_same: 'So ist es schon eingetragen', fix_sent: 'Gesendet — die andere Seite bestätigt', fix_agreed: 'Korrigiert ✓',
@@ -1065,7 +1112,8 @@ function guide() {
   const steps = guideSteps();
   if (!steps.length) return '';
   const seen = guideSeen();
-  if (!ui.guide && (seen === null || steps.every(([k]) => seen.includes(k)))) return '';
+  // the full guide is behind the ? only; a first visit gets intro() instead
+  if (!ui.guide) return '';
   const part = sec => {
     const xs = steps.filter(x => x[2] === sec);
     // the headlines are the guide; each one's detail opens under it on a tap
@@ -1080,21 +1128,6 @@ function howLink() {
   return guideSteps().length ? `<p class="howlink"><button class="link" data-act="guide-open">${esc(L.howLink)}</button></p>` : '';
 }
 
-/* What to do now, in one line under the hero — so nobody has to ask. */
-function howNow(x, v) {
-  const r = v.rules || {};
-  if (x.state === 'playing') {
-    if (!v.scores) return L.hPlayDesk;       // nobody on the phone enters it: go and say
-    if ((v.reported || []).some(c => !c.fix)) return '';
-    return L.hPlay(v.auto_min);
-  }
-  if (!r.queue) return '';
-  const own = ownBreaks(v, x.eid);
-  if (x.state === 'resting') return own ? L.hRest : L.hRestDesk;
-  if (x.state === 'waiting' || x.state === 'drawn') return x.on_deck ? L.hNext : own ? L.hWait : L.hWaitDesk;
-  return '';
-}
-
 function actions(H) {
   const v = PV();
   const offer = SHELL === 'web' ? callCard() : '';
@@ -1102,19 +1135,47 @@ function actions(H) {
     return `<div class="acts"><button class="btn ghost small" data-act="unwait" data-id="${esc(H.wl.id)}">${esc(L.unwait)}</button></div>` + offer;
   if (!v || !H || !H.x) return offer;
   const x = H.x;
-  const how = howNow(x, v);
-  return (how ? `<p class="how">${esc(how)}</p>` : '') + actionButtons(v, x, offer) + fixLine(v);
+  return flow(x, v) + actionButtons(v, x, offer);
 }
 
-/* A result they got wrong: for a while after the match, theirs to correct,
-   with the other side confirming — like a score, on a finished match. */
-function fixLine(v) {
-  const f = v && v.fixable;
-  if (!f) return '';
-  const sent = (v.reported || []).find(c => c.fix);
-  if (sent) return `<div class="acts"><p class="note">${esc(L.fixSent(scoreLine(sent.games)))}</p>
-      <button class="btn ghost small" data-act="withdraw" data-id="${esc(sent.id)}">${esc(L.withdraw)}</button></div>`;
-  return `<div class="acts"><button class="link" data-act="fix-pad">${esc(L.fixLink(nice(f.opponent)))}</button></div>`;
+/* The evening as three steps — Warten, Spielen, Ergebnis — with the one
+   they are on lit and one sentence for it. It follows them, so there is
+   nothing to read ahead and nothing to close. */
+function flow(x, v) {
+  const r = v.rules || {};
+  const own = ownBreaks(v, x.eid);
+  const mine = (v.reported || []).some(c => !c.fix), theirs = (v.confirm || []).some(c => !c.fix);
+  let at = -1, line = '';
+  if (x.state === 'playing') {
+    if (mine || theirs) { at = 2; line = theirs ? L.fTheirs : L.fMine(v.auto_min); }
+    else { at = 1; line = L.fPlay(v.scores); }
+  } else if (x.state === 'resting') { at = 0; line = L.fRest(own); }
+  else if (x.state === 'waiting' || x.state === 'drawn') { at = 0; line = x.on_deck ? L.fNext(own) : L.fWait(own); }
+  if (at < 0 || (!r.queue && x.state !== 'playing')) return '';
+  return `<div class="flow${x.state === 'resting' ? ' quiet' : ''}"><ol>${L.fSteps.map((t, i) =>
+    `<li class="${i < at ? 'done' : i === at ? 'on' : ''}">${esc(t)}</li>`).join('')}</ol>${line ? `<p>${esc(line)}</p>` : ''}</div>`;
+}
+
+/* First visit only: the three rules that count. Gone with Verstanden, or
+   on its own once they have been called to a table and it has been up for
+   at least five minutes — and never back by itself (round 2). */
+const INTRO_KEY = () => 'ttt_intro_' + ((S && S.event && S.event.id) || '');
+const INTRO_MIN = 5 * 60 * 1000;
+function intro() {
+  const v = PV();
+  if (!v || !(v.rules || {}).entered) return '';
+  let st = store.get(INTRO_KEY()) || {};
+  if (st.done) return '';
+  const now = Date.now();
+  if (!st.t) st.t = now;
+  if (tonight().some(x => x.state === 'playing')) st.called = true;
+  if (st.called && now - st.t >= INTRO_MIN) st.done = true;
+  store.set(INTRO_KEY(), st);
+  if (st.done) return '';
+  const r = v.rules || {};
+  const lines = [L.iCalled, L.iResult(r.scores), (r.breaks || []).length ? L.iBreak : ''].filter(Boolean);
+  return `<div class="card2 intro"><h4>${esc(L.iH)}</h4><ol>${lines.map(t => `<li>${esc(t)}</li>`).join('')}</ol>
+    <div class="acts flush"><button class="btn ghost small" data-act="intro-ok">${esc(L.iOk)}</button></div></div>`;
 }
 
 /* Whether this entry's breaks and going home are the player's own: on the
@@ -1132,7 +1193,14 @@ function actionButtons(v, x, offer) {
     const mine = (v.reported || []).find(c => !c.fix);
     const line = mine && (mine.counts_at ? L.reportedAuto(scoreLine(mine.games), hhmm(mine.counts_at))
       : SHELL === 'tg' ? L.reported(scoreLine(mine.games), nice(x.opponent)) : L.reportedWait(scoreLine(mine.games)));
-    return (mine
+    // the last report was disputed: both sides see it until one enters again
+    const dsp = !mine && v.disputed;
+    const de = dsp && (S.entrants || []).find(z => z.id === x.eid);
+    const dpl = !!de && de.player_ids.length > 1;
+    const dwon = dsp && setsOf(v.disputed.games)[0] > setsOf(v.disputed.games)[1];
+    const dline = dsp ? `<div class="disputed"><b>${esc((v.disputed.mine ? L.dMine : L.dTheirs)(
+        nice(x.opponent), dwon, scoreLine(v.disputed.games), dpl))}</b><span>${esc(L.dAgain)}</span></div>` : '';
+    return dline + (mine
       ? `<div class="acts"><p class="note">${esc(line)}</p>
           <button class="btn ghost small" data-act="withdraw" data-id="${esc(mine.id)}">${esc(L.withdraw)}</button></div>`
       : `<div class="acts"><button class="btn red wide" data-act="pad">${esc(L.report)}</button>${noShow}</div>`) + offer;
@@ -1155,22 +1223,42 @@ function claims() {
   if (!v) return '';
   // a challenge waiting for this side's answer comes first: it expires
   const inc = (v.challenges || []).map(x => x.mine).filter(c => c && c.incoming && c.state === 'open');
-  return inc.map(c => `<div class="ask">
+  return unconfirmedCard(v) + inc.map(c => `<div class="ask">
     <div class="micro">⚔️ ${esc(L.chH)}</div>
     <div class="sc" style="font-size:22px">${esc(L.chInBy(nice(c.other)))}</div>
     <div>${esc(L.chInQ)}</div>
     <div class="row">
       <button class="btn" data-act="ch-answer" data-id="${c.id}" data-yes="1">${esc(L.chYes)}</button>
       <button class="btn no" data-act="ch-answer" data-id="${c.id}" data-yes="">${esc(L.chNo)}</button>
-    </div></div>`).join('') + (v.confirm || []).map(c => `<div class="ask">
-    <div class="micro">${esc(c.fix ? L.fixBy(nice(c.by)) : L.claimBy(nice(c.by)))}</div>
-    <div class="sc">${scoreLine(c.games)}</div>
-    ${c.fix ? `<div class="micro">${esc(L.fixWas(scoreLine(c.was)))}</div>` : ''}
-    <div>${esc(c.fix ? L.fixQ(c.sets[0] > c.sets[1], c.sets[0], c.sets[1]) : L.claimQ(c.sets[0] > c.sets[1], c.sets[0], c.sets[1]))}</div>
-    <div class="row">
+    </div></div>`).join('') + (v.confirm || []).map(c => {
+    if (c.fix) {
+      // a correction asked for: what it would become, said as an outcome
+      // for this side, and what is entered now, underneath
+      const fpl = myPair(), was = setsOf(c.was || []);
+      return `<div class="ask verdict-card${c.sets[0] > c.sets[1] ? '' : ' lost'}">
+    <div class="micro">${esc(L.fxBy(nice(c.by)))}</div>
+    <div class="sc">${esc(L.fxNow(c.sets[0] > c.sets[1], scoreLine(c.games), fpl))}</div>
+    <div class="note">${esc(L.fxWas(was[0] > was[1], scoreLine(c.was || []), fpl, c.done_ts ? hhmm(c.done_ts) : ''))}</div>
+    <div class="stack">
       <button class="btn" data-act="confirm" data-id="${c.id}" data-yes="1">${esc(L.yes)}</button>
-      <button class="btn no" data-act="confirm" data-id="${c.id}" data-yes="">${esc(L.no)}</button>
-    </div></div>`).join('');
+      <button class="btn no" data-act="confirm" data-id="${c.id}" data-yes="">${esc(L.cNo)}</button>
+    </div></div>`;
+    }
+    // the other side's result, said as what it means for this side — lost
+    // or won — so the side it went against cannot miss it, with the one-tap
+    // yes and an obvious way to say it is wrong
+    const x = playingNow(), e = x && (S.entrants || []).find(z => z.id === x.eid);
+    const pl = !!e && e.player_ids.length > 1, by = nice(c.by), won = c.sets[0] > c.sets[1];
+    return `<div class="ask verdict-card${won ? '' : ' lost'}">
+    <div class="micro">${esc(L.cBy(by, / & /.test(by)))}</div>
+    <div class="sc">${esc((won ? L.cWon : L.cLost)(c.sets[0], c.sets[1], pl))}</div>
+    ${isSets(c.games) ? '' : `<div class="micro">${esc(scoreLine(c.games))}</div>`}
+    ${c.counts_at ? `<div class="note">${esc(L.cAt(hhmm(c.counts_at), pl))}</div>` : ''}
+    <div class="stack">
+      <button class="btn" data-act="confirm" data-id="${c.id}" data-yes="1">${esc(L.yes)}</button>
+      <button class="btn no" data-act="confirm" data-id="${c.id}" data-yes="">${esc(won ? L.cNo : L.cNoWon(pl))}</button>
+    </div></div>`;
+  }).join('');
 }
 
 /* A result that just landed is a moment, not a screen: six seconds, then
@@ -1547,9 +1635,50 @@ function challengeBlock() {
   }).join('');
 }
 
+/* Their results tonight, newest first, each with "Stimmt nicht?" while it
+   can be corrected — all evening (play.correctable). A result that counted
+   on the clock, without their side saying anything, says so. */
+function myGames() {
+  const v = PV();
+  const xs = (v && v.mine_results) || [];
+  if (!xs.length) return '';
+  const pl = myPair();
+  const w = xs.filter(r => r.won).length;
+  return head(L.mH, `${w}:${xs.length - w}`) + `<div class="list mine">${xs.map(r => {
+    const meta = [multiCup() ? r.cup : '', r.walkover ? L.walkover : '', r.unconfirmed ? L.mUnconf(pl) : ''].filter(Boolean).join(' · ');
+    const act = r.fix_sent
+      ? `<span class="fx">${esc(L.mFix(scoreLine(r.fix_sent.games)))} · <button class="link" data-act="withdraw" data-id="${esc(r.fix_sent.id)}">${esc(L.withdraw)}</button></span>`
+      : r.appeal ? `<button class="link" data-act="appeal" data-m="${esc(r.match_id)}">${esc(L.mAppeal)}</button>` : '';
+    return `<div class="res${r.unconfirmed ? ' unconf' : ''}"><span><span class="w">${esc(L.mVs(nice(r.opponent)))}</span>
+      ${meta ? `<span class="meta">${esc(meta)}</span>` : ''}${act ? `<span class="ap">${act}</span>` : ''}</span>
+      <span class="s"><span class="wl${r.won ? ' won' : ''}">${esc(r.won ? L.w : L.l)}</span> ${r.walkover ? '' : esc(scoreLine(r.games).replace(/ · /g, ' '))}</span></div>`;
+  }).join('')}</div>`;
+}
+const myPair = () => { const e = myEntrants()[0]; return !!e && (e.player_ids || []).length > 1; };
+const SEEN_KEY = () => 'ttt_unconf_' + ((S && S.event && S.event.id) || '');
+/* A result that counted against them without their side ever answering:
+   pinned at the top until they say it is right, or open the correction. */
+function unconfirmedCard(v) {
+  const seen = store.get(SEEN_KEY()) || [];
+  // a correction the other side asked for on it says more: that card alone
+  const asked = new Set(((v && v.confirm) || []).filter(c => c.fix).map(c => c.match_id));
+  const r = ((v && v.mine_results) || []).find(x => x.unconfirmed && !x.won && x.appeal && !x.fix_sent
+    && !asked.has(x.match_id) && !seen.includes(x.match_id));
+  if (!r) return '';
+  const pl = myPair();
+  return `<div class="ask verdict-card lost">
+    <div class="micro">${esc(L.pH(pl))}</div>
+    <div class="sc">${esc(L.pLost(nice(r.opponent), scoreLine(r.games), pl))}</div>
+    <div class="stack">
+      <button class="btn" data-act="unconf-ok" data-m="${esc(r.match_id)}">${esc(L.pOk)}</button>
+      <button class="btn no" data-act="appeal" data-m="${esc(r.match_id)}">${esc(L.pNo)}</button>
+    </div></div>`;
+}
+
 function evening() {
   if (SHELL !== 'tg' || !V) return '';
-  const ms = V.matches || [], up = V.upcoming || [];
+  // their results are in myGames (with the appeal); this keeps what is left to play
+  const ms = V.mine_results ? [] : (V.matches || []), up = V.upcoming || [];
   if (!ms.length && !up.length) return '';
   const w = ms.filter(m => m.won).length;
   const shown = ui.eveAll || ms.length <= LIST_ROWS ? ms : ms.slice(-LIST_ROWS);
@@ -1643,19 +1772,26 @@ function openCup(c) {
 const playingNow = () => tonight().find(x => x.state === 'playing');
 function openPad(fix) {
   if (fix) {
-    const f = (PV() || {}).fixable;
-    if (!f) return;
+    // a correction to one of their results tonight (Deine Spiele)
+    const r = ((PV() || {}).mine_results || []).find(x => x.match_id === fix && x.appeal);
+    if (!r) return;
+    const f = { match_id: r.match_id, opponent: r.opponent, games: r.games, bo: r.bo, need: r.need, pts: r.pts, sets: r.sets };
     const games = Array.from({ length: f.bo }, (_, i) => f.games[i] ? f.games[i].map(String) : ['', '']);
+    const rm = (S.recent || []).find(m => m.id === f.match_id), ids = myIds();
+    const e = rm && (S.entrants || []).find(z => ids.has(z.id) && [rm.entrant_a, rm.entrant_b].includes(z.id)) || myEntrants()[0] || null;
     ui.pad = { fix: f.match_id, games: isSets(f.games) ? games.map(() => ['', '']) : games,
                opp: f.opponent, need: f.need, bo: f.bo, pts: f.pts,
-               best: L.bestOf(f.bo, f.pts), sets: !!f.sets };
+               best: L.bestOf(f.bo, f.pts), sets: !!f.sets, step: 'who',
+               me: e ? e.name : '', pair: !!e && e.player_ids.length > 1, table: '' };
   } else {
     const x = playingNow();
     if (!x) return;
+    const e = (S && S.entrants || []).find(z => z.id === x.eid);
     ui.pad = { games: Array.from({ length: x.bo || 3 }, () => ['', '']), opp: x.opponent, need: x.need || 2, bo: x.bo || 3, pts: x.pts || 11, best: x.best_of,
-               // a cup that asks for sets: the possible results are the
-               // whole pad, one tap each; points stay a link away
-               sets: !!x.sets };
+               // a cup that asks for sets: three steps — who won, the
+               // losers' sets, one sentence to check — points a link away
+               sets: !!x.sets, step: 'who', me: e ? e.name : '', pair: !!e && e.player_ids.length > 1,
+               table: x.table_no ? L.table1(x.table_no) : x.table || '' };
   }
   renderPad();
   $('scrim').classList.add('on');
@@ -1705,14 +1841,37 @@ function renderPad() {
   const p = ui.pad;
   if (!p) return;
   if (p.sets && !p.points) {
-    $('pad').innerHTML = `<div class="grab"></div><h3>${esc(p.fix ? L.fixH : L.result)}</h3>
-      <p class="note">${esc([(LANG === 'de' ? 'gegen ' : 'against ') + nice(p.opp), p.best].filter(Boolean).join(' · '))}</p>
-      <div class="sets" style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:14px 0">
-        ${setResults(p.need).map(([w, l]) => `<button class="btn${w > l ? ' red' : ''} wide" data-act="pad-sets" data-w="${w}" data-l="${l}"
-          aria-label="${esc(w > l ? L.youWin(w, l) : L.youLose(w, l))}">${w}:${l}</button>`).join('')}
-      </div>
-      <p class="hint">${esc(L.setsNote)} <button class="link" data-act="pad-points">${esc(L.addPoints)}</button></p>
-      <p class="hint">${esc(p.fix ? L.fixNote(nice(p.opp)) : (PV() || {}).auto_min ? L.padNoteAuto(nice(p.opp), PV().auto_min) : L.padNote(nice(p.opp)))}</p>`;
+    // three steps, each one question with big answers: who won (by name, so
+    // nobody has to work out which side "2:1" is), the losers' sets, then
+    // one sentence to check before anything is sent
+    const me = nice(p.me) || L.you, opp = nice(p.opp);
+    const oppPair = / & /.test(opp);
+    const steps = ['who', 'sets', 'check'];
+    const bar = `<div class="steps">${steps.map((k, i) => `<i class="${i <= steps.indexOf(p.step) ? 'on' : ''}"></i>`).join('')}</div>`;
+    const kick = t => `<p class="kick">${esc(t)}</p>`;
+    let body = '';
+    if (p.step === 'who') {
+      body = kick(p.fix ? L.fixH : L.rTable(p.table, p.bo)) + `<h3>${esc(L.rWho)}</h3>
+        <div class="big2">
+          <button class="pick" data-act="pad-who" data-won="1"><b>${esc(me)}</b><small>${esc(L.rYou(p.pair))}</small></button>
+          <button class="pick" data-act="pad-who" data-won=""><b>${esc(opp)}</b></button></div>
+        <p class="hint"><button class="link" data-act="pad-cancel">${esc(L.rCancel)}</button></p>`;
+    } else if (p.step === 'sets') {
+      const [w, l] = p.won ? [me, opp] : [opp, me];
+      body = kick(L.rWon(w, p.won ? p.pair : oppPair)) + `<h3>${esc(L.rLost(l))}</h3>
+        <div class="big2 row">${Array.from({ length: p.need }, (_, k) => `<button class="pick" data-act="pad-lost" data-n="${k}">
+          <b class="n">${k}</b><small>${p.need}:${k}</small></button>`).join('')}</div>
+        <p class="hint"><button class="link" data-act="pad-points">${esc(L.addPoints)}</button> · <button class="link" data-act="pad-back">${esc(L.rBack)}</button></p>`;
+    } else {
+      const [w, l] = p.won ? [me, opp] : [opp, me];
+      const auto = (PV() || {}).auto_min;
+      body = kick(L.rCheck) + `<p class="sentence"><em>${esc(w)}</em> ${esc(L.rWins(p.won ? p.pair : oppPair))}
+          <em class="sc2">${p.need}:${p.lost}</em> ${esc(L.rAgainst)} ${esc(l)}</p>
+        <p class="note">${esc(p.fix ? L.fixNote(opp) : auto ? L.rNoteAuto(opp, auto, oppPair) : L.rNote(opp, oppPair))}</p>
+        <div class="stack"><button class="btn red" data-act="pad-send-sets">${esc(L.rSend)}</button>
+          <button class="btn ghost" data-act="pad-back">${esc(L.rBack)}</button></div>`;
+    }
+    $('pad').innerHTML = `<div class="grab"></div>${bar}${body}`;
     return;
   }
   const st = padState();
@@ -1950,7 +2109,7 @@ function render(entering) {
   const pill = $('pill');
   pill.hidden = SHELL !== 'web' || known() || listed;
   if (!pill.hidden) put(pill, `<b>${esc(L.pillQ)}</b><span>${esc(P && (P.checkin || []).length ? L.pillCi : L.pillA)}</span>`);
-  put($('mine'), guide() + signup() + joinable() + challengeBlock() + evening());
+  put($('mine'), intro() + guide() + signup() + joinable() + challengeBlock() + myGames() + evening());
   renderRoom();
   put($('tail'), howLink() + orga() + settings());
   if (ui.pad && !ui.pad.fix && !playingNow()) closePad();          // the referee got there first
@@ -2076,12 +2235,15 @@ document.addEventListener('click', async e => {
     }
     return void checkin({ cup_id: d.cup, kind, name, partner_name: kind === 'pair' ? partner : '' });
   }
+  if (a === 'intro-ok') { store.set(INTRO_KEY(), { ...(store.get(INTRO_KEY()) || {}), done: true }); return render(); }
   if (a === 'guide-ok') { ui.guide = false; store.set(GUIDE_KEY(), [...new Set([...(guideSeen() || []), ...guideSteps().map(([k]) => k)])]); return render(); }
   if (a === 'guide-open') { ui.guide = true; render(); const g = $('guide'); if (g) g.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'center' }); return; }
   if (a === 'push-on') return void pushOn();
   if (a === 'push-off') return void pushOff();
   if (a === 'no-show') { if (!(await ask(L.noShowQ(d.opp)))) return; return void act('no_show', {}); }
   if (a === 'kind') { ui.kind[d.cup] = d.k; buzz('light'); return render(); }
+  if (a === 'appeal') { buzz('light'); return openPad(d.m); }
+  if (a === 'unconf-ok') { store.set(SEEN_KEY(), [...new Set([...(store.get(SEEN_KEY()) || []), d.m])]); return render(); }
   if (a === 'ch-to') return void act('challenge', { to: d.to });
   if (a === 'ch-answer') return void act('challenge_answer', { id: +d.id, yes: !!d.yes });
   if (a === 'ch-off') return void act('challenge_answer', { id: +d.id, withdraw: true });
@@ -2099,10 +2261,14 @@ document.addEventListener('click', async e => {
     if (a === 'confirm') return void act('confirm', { id: +d.id, yes: !!d.yes });
     if (a === 'withdraw') return void act('withdraw_claim', { id: +d.id });
     if (a === 'pad') { buzz('light'); return openPad(); }
-    if (a === 'fix-pad') { buzz('light'); return openPad(true); }
     if (a === 'pad-send') return void padSend();
     if (a === 'pad-sets') return void padSets(+d.w, +d.l);
     if (a === 'pad-points') { ui.pad.points = true; return renderPad(); }
+    if (a === 'pad-who') { ui.pad.won = !!d.won; ui.pad.step = 'sets'; buzz('light'); return renderPad(); }
+    if (a === 'pad-lost') { ui.pad.lost = +d.n; ui.pad.step = 'check'; buzz('light'); return renderPad(); }
+    if (a === 'pad-back') { ui.pad.step = ui.pad.step === 'check' ? 'sets' : 'who'; return renderPad(); }
+    if (a === 'pad-cancel') return closePad();
+    if (a === 'pad-send-sets') { const p = ui.pad; return void padSets(p.won ? p.need : p.lost, p.won ? p.lost : p.need); }
     return;
   }
   if (a === 'enter') {
@@ -2124,10 +2290,14 @@ document.addEventListener('click', async e => {
   if (a === 'confirm') return void act('confirm', { id: +d.id, yes: !!d.yes });
   if (a === 'withdraw') return void act('withdraw', { id: +d.id });
   if (a === 'pad') { buzz('light'); return openPad(); }
-  if (a === 'fix-pad') { buzz('light'); return openPad(true); }
   if (a === 'pad-send') return void padSend();
   if (a === 'pad-sets') return void padSets(+d.w, +d.l);
   if (a === 'pad-points') { ui.pad.points = true; return renderPad(); }
+  if (a === 'pad-who') { ui.pad.won = !!d.won; ui.pad.step = 'sets'; buzz('light'); return renderPad(); }
+  if (a === 'pad-lost') { ui.pad.lost = +d.n; ui.pad.step = 'check'; buzz('light'); return renderPad(); }
+  if (a === 'pad-back') { ui.pad.step = ui.pad.step === 'check' ? 'sets' : 'who'; return renderPad(); }
+  if (a === 'pad-cancel') return closePad();
+  if (a === 'pad-send-sets') { const p = ui.pad; return void padSets(p.won ? p.need : p.lost, p.won ? p.lost : p.need); }
   if (a === 'message') { const text = ui.msg.trim(); if (!text) return; return void act('message', { text }, () => { ui.msg = ''; }); }
   if (a === 'news') return void act('news', { on: !V.me.news });
   if (a === 'unlink') { if (!(await ask(L.unlinkQ))) return; return void act('unlink', {}); }

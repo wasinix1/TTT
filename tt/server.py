@@ -3792,6 +3792,8 @@ def phone_view(app, pid, code=""):
                      "entrants": [e.id for e in play.entrants_of(s, pid)]}
         out["confirm"], out["reported"] = play.pending(app, pid)
         out["fixable"] = play.fix_view(app, pid)
+        out["disputed"] = play.disputed(app, pid)
+        out["mine_results"] = play.my_results(app, pid)
         out["rules"] = play.rules_for(s, pid)
         # on a live waiting list, or checked in alone waiting for a partner
         out["waiting"] = app.waiting_for(pid)
