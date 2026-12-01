@@ -1202,7 +1202,8 @@ function flow(x, v) {
   else if (x.state === 'waiting' || x.state === 'drawn') { at = 0; line = x.on_deck ? L.fNext(own) : L.fWait(own); }
   if (at < 0 || (!r.queue && x.state !== 'playing')) return '';
   return `<div class="flow${x.state === 'resting' ? ' quiet' : ''}"><ol>${L.fSteps.map((t, i) =>
-    `<li class="${i < at ? 'done' : i === at ? 'on' : ''}">${esc(t)}</li>`).join('')}</ol>${line ? `<p>${esc(line)}</p>` : ''}</div>`;
+    `<li class="${i < at ? 'done' : i === at ? 'on' : ''}"${i === at ? ' aria-current="step"' : ''}>${esc(t)}</li>`).join('')}</ol>${
+    line ? `<p>${esc(line)}</p>` : ''}</div>`;
 }
 
 /* First visit only: the three rules that count. Gone with Verstanden, or

@@ -502,13 +502,6 @@ a.btn{text-decoration:none}
 .disputed span{font-size:13.5px;color:var(--ink-2)}
 
 /* the evening as three steps under the hero (round 2) */
-.flow{margin:2px var(--pad) 14px}
-.flow ol{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0 0 8px;padding:0;list-style:none}
-.flow li{padding-top:8px;border-top:3px solid rgba(27,27,27,.14);font-size:11.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3)}
-.flow li.done{border-top-color:var(--ink-2);color:var(--ink-2)}
-.flow li.on{border-top-color:var(--red);color:var(--ink)}
-.flow.quiet li.on{border-top-color:var(--ink-2)}
-.flow p{margin:0;font-size:15px;line-height:1.4;font-weight:600;color:var(--ink)}
 /* first visit: three rules, numbered, then gone */
 .intro{margin:18px var(--pad) 0}
 .intro h4{margin:0 0 10px;font-family:var(--syne);font-size:20px;font-weight:700;letter-spacing:-.03em}
@@ -576,3 +569,13 @@ a.btn{text-decoration:none}
 .leaveq .btn.ghost{color:var(--bone);box-shadow:inset 0 0 0 1.5px rgba(237,230,219,.5);background:transparent}
 .leaveq .away{margin:12px 0 0}
 .leaveq .link{color:var(--bone);opacity:.85}
+
+/* the step strip: three hairlines and three quiet words; only where you
+   are now is in ink, its line red. The sentence under it says what to do. */
+.flow{margin:22px var(--pad) 20px}
+.flow ol{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:0 0 16px;padding:0;list-style:none}
+.flow li{padding-top:10px;border-top:2px solid rgba(27,27,27,.1);font-size:12px;font-weight:600;letter-spacing:.03em;color:var(--ink-3)}
+.flow li.done{border-top-color:rgba(27,27,27,.35)}
+.flow li.on{border-top-color:var(--red);color:var(--ink)}
+.flow.quiet li.on{border-top-color:var(--ink-2)}
+.flow p{margin:0;font-size:15px;line-height:1.5;font-weight:500;color:var(--ink)}
