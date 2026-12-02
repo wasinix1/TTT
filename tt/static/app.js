@@ -289,6 +289,7 @@ function render() {
   renderCupTabs();
   renderTables();
   renderBelow();
+  drawCut();
   renderChallenges();
   renderEditor();
   renderManual();
@@ -471,6 +472,13 @@ function renderTables() {
         ? `<div class="inline"><button class="primary tiny" data-act="cut-ko"
              data-i="${f.id}">Cut to knockout now</button></div>` : ''}
     </div>`).join('')
+    // open play cut to a knockout, waiting for what is still on the tables
+    + S.formats.filter(f => inView(f.cup_id) && f.kind === 'open_play' && f.phase === 'closing').map(f => {
+      const n = S.tables.filter(t => t.match && t.match.format_id === f.id).length;
+      return `<div class="warn"><b>${esc(cupName(f.cup_id) || f.name)}</b> Cut to K.O.: nobody new is paired. ${
+        n ? `${n} match${n > 1 ? 'es' : ''} still on the tables count; the bracket (top ${(f.config || {}).ko_size}) is drawn when ${n > 1 ? 'they are' : 'it is'} in.`
+          : 'Drawing the bracket.'}</div>`;
+    }).join('')
     + idleNotes(idle);
   const busy = vis.filter(t => t.match && inView(t.match.cup_id)).length;
   const free = vis.filter(t => !t.match && !t.paused).length;
@@ -814,6 +822,7 @@ function upTail(r) {
   return `<span class="tail">
       ${r.kind === 'pairing' && !(canScore() && next) ? `<span class="chip" title="Worked out by the same rule that will seat them">next</span>` : ''}
       ${r.deferred > 0 ? `<span class="chip">put back</span>` : ''}
+      ${r.free ? `<span class="chip">free play</span>` : ''}
       ${elsewhereChip(r)}
       ${canScore() ? (next ? '<span class="tag-next">Next</span>' : '') : r.on_deck ? '<span class="ready">Get ready</span>' : ''}
       ${acts ? `<span class="ac">${acts}</span>` : ''}
@@ -898,6 +907,53 @@ function renderChallenges() {
       </div></div>`;
   }).join('');
   drawChalM();
+}
+
+/* Open play: the cut to a knockout (round 2). How many go through, and
+   what the others do, decided at the moment of the cut; the table as it
+   stands with a line where the cut falls, and a tie on that line said out
+   loud rather than settled by the alphabet. */
+let cutM = null;                        // { fid, n, rest }
+function openCut(fid) {
+  const f = S.formats.find(x => x.id === fid);
+  const rows = ((f.standings || [])[0] || {}).rows || [];
+  cutM = { fid, n: Math.min(8, rows.filter(r => !r.withdrawn).length), rest: '' };
+  const el = document.createElement('div');
+  el.id = 'cut-m'; el.className = 'sheet modal cutm';
+  el.innerHTML = `<div class="sheet-inner" role="dialog" aria-modal="true" aria-labelledby="cut-t">
+    <div class="sheet-head"><h2 id="cut-t">Cut to K.O. · ${esc(cupName(f.cup_id) || f.name)}</h2><button class="link" data-act="cut-close">Close</button></div>
+    <div class="sheet-body"></div></div>`;
+  el.addEventListener('click', e => { if (e.target === el) closeCut(); });
+  document.body.appendChild(el);
+  drawCut();
+}
+function closeCut() { cutM = null; const el = $('cut-m'); if (el) el.remove(); }
+function drawCut() {
+  const el = $('cut-m');
+  if (!cutM || !el) return;
+  const f = S.formats.find(x => x.id === cutM.fid);
+  if (!f || f.phase === 'closing' || f.phase === 'ko') return closeCut();
+  const rows = (((f.standings || [])[0] || {}).rows || []).filter(r => !r.withdrawn);
+  const n = Math.max(2, Math.min(cutM.n, rows.length));
+  const key = r => [r.won, r.lost, r.game_diff, r.point_diff].join('|');
+  const tie = rows[n] && key(rows[n - 1]) === key(rows[n]);
+  const live = S.tables.filter(t => t.match && t.match.format_id === f.id).length;
+  const ready = rows.length >= 2 && !!cutM.rest;
+  el.querySelector('.sheet-body').innerHTML = `
+    <div class="cut-n"><span>Teams in the K.O.</span>
+      <button class="ghost tiny" data-act="cut-n" data-d="-1" ${n <= 2 ? 'disabled' : ''}>−</button>
+      <b>${n}</b>
+      <button class="ghost tiny" data-act="cut-n" data-d="1" ${n >= rows.length ? 'disabled' : ''}>+</button>
+      </div><p class="micro cut-sub">${rows.length} teams · by wins, then fewer losses, sets, points${live ? ` · the ${live} match${live > 1 ? 'es' : ''} on the tables still count, so the table can still move` : ''}</p>
+    <div class="cut-t">${rows.map((r, i) => `${i === n ? '<div class="cut-line"><span>cut</span></div>' : ''}
+      <div class="cut-r${i < n ? ' in' : ''}"><span class="i">${i + 1}</span><span class="nm">${esc(nice(r.name))}</span>
+        <span class="s">${r.won}–${r.lost}</span><span class="s micro">${esc(r.games)}</span></div>`).join('')}</div>
+    ${tie ? `<div class="warn2">Places ${n} and ${n + 1} are level (${esc(nice(rows[n - 1].name))}, ${esc(nice(rows[n].name))}): only the name order separates them. Take one more or one fewer, or let them play it out first.</div>` : ''}
+    <div class="cut-rest"><span>The others</span>
+      <label><input type="radio" name="cut-rest" value="free" ${cutM.rest === 'free' ? 'checked' : ''}> Free play on tables the K.O. doesn't need — counts for nothing</label>
+      <label><input type="radio" name="cut-rest" value="done" ${cutM.rest === 'done' ? 'checked' : ''}> Done for the night</label></div>
+    <div class="cut-go"><button class="primary" data-act="cut-go" ${ready ? '' : 'disabled'}>Cut now</button>
+      <span class="micro">${live ? `Nobody new is paired. The ${live} match${live > 1 ? 'es' : ''} on the tables finish${live > 1 ? '' : 'es'} and count${live > 1 ? '' : 's'}; then the bracket is drawn.` : 'The bracket is drawn at once.'}</span></div>`;
 }
 
 function openChal(fid) {
@@ -1253,8 +1309,9 @@ function renderStandings() {
     // first rows of Up next, Standings and Results line up across the page
     blocks.push(`<div class="panel">
       <div class="panel-head sth"><h2>Standings</h2><span class="ch">W</span><span class="ch">${swiss ? 'Bh' : 'L'}</span><span class="ch">±</span></div>
-      <div class="panel-body">${groups.map(g => {
-        const rows = open ? g.rows.slice().sort((a, b) => b.won - a.won || a.lost - b.lost) : g.rows;
+      <div class="panel-body">${open && isAdmin() && f.status === 'running' && !['closing', 'ko'].includes(f.phase) && (f.config || {}).mode !== 'scramble'
+        ? `<div class="cutbar"><button class="ghost tiny" data-act="cut-ko" data-i="${f.id}">Cut to K.O. …</button></div>` : ''}${groups.map(g => {
+        const rows = g.rows;
         const key = f.id + '|' + g.group, all = standAll[key];
         const more = rows.length > TABLE_ROWS
           ? `<button class="link more" data-act="st-all" data-k="${esc(key)}">${all ? 'Show fewer' : `+ ${rows.length - TABLE_ROWS} more`}</button>` : '';
@@ -2051,7 +2108,8 @@ function formatBlock(f, cup) {
   const open = !!form['fx_' + f.id];
   const pfx = 'fe' + f.id + '_';
   const running = f.status === 'running';
-  const canCut = f.kind === 'swiss' && running && f.phase !== 'ko';
+  const canCut = (f.kind === 'swiss' || (f.kind === 'open_play' && (f.config || {}).mode !== 'scramble'))
+    && running && f.phase !== 'ko' && f.phase !== 'closing';
   const isIntake = cup && cup.format_id === f.id;
   const many = cup && fmtsOfCup(cup.id).length > 1;
   return `<div class="sumline">
@@ -3561,6 +3619,7 @@ document.addEventListener('focusout', e => {
 });
 
 document.addEventListener('change', e => {
+  if (e.target.name === 'cut-rest' && cutM) { cutM.rest = e.target.value; drawCut(); return; }
   const mf = e.target.dataset.mf;
   if (mf) {
     manualDraft[mf] = e.target.value;
@@ -4055,7 +4114,17 @@ document.addEventListener('click', async e => {
     if (!confirm('Clear this format\'s matches and results? Its settings and entrants stay, ready to start again.')) return;
     return void api('reset_format', { id: b.dataset.i });
   }
+  if (a === 'cut-close') return void closeCut();
+  if (a === 'cut-n') { if (cutM) { cutM.n = Math.max(2, cutM.n + +b.dataset.d); drawCut(); } return; }
+  if (a === 'cut-go') {
+    if (!cutM || !cutM.rest) return;
+    const r = await api('open_cut_ko', { id: cutM.fid, size: cutM.n, rest: cutM.rest });
+    if (r) { closeCut(); toast(r.phase === 'ko' ? 'Bracket drawn' : 'Cut — the bracket is drawn when the tables are done'); }
+    return;
+  }
   if (a === 'cut-ko') {
+    const cf = S.formats.find(x => x.id === b.dataset.i);
+    if (cf && cf.kind === 'open_play') return void openCut(cf.id);
     if (!confirm('Stop this Swiss now and build the knockout from current standings?')) return;
     return void api('swiss_cut_ko', { id: b.dataset.i });
   }

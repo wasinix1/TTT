@@ -817,6 +817,117 @@ def test_a_challenge_has_its_place():
     shutil.rmtree(d)
 
 
+def test_a_break_while_somebody_waits():
+    print("\n[round 2: a break while somebody waits for a place — ten minutes, warned at eight]")
+    app, d = fresh()
+    s = app.store
+    cup = doubles_night(app, limit=3)
+    kx, ex, _ = pair_in(app, cup, "Xia Xu", "Yan Yu")
+    kc, ec, _ = pair_in(app, cup, "Cem Cat", "Dana Dorn")
+    ka, ea, _ = pair_in(app, cup, "Anna Alt", "Ben Berg")      # waits: one table
+    check(app.entrant_status(s.entrants[ea]) == "waiting", "the third team waits for the one table")
+    real = s.clock
+    t0 = real()
+    s.clock = lambda: t0
+    hall(app, ka, "rest", {"eid": ea, "on": 1})
+    s.clock = lambda: t0 + 3600
+    app.sweep(now=t0 + 3600)
+    check(s.entrants[ea].active and app.break_deadline(s.entrants[ea]) is None,
+          "with nobody waiting, a break is as long as it likes")
+    w = hall(app, "", "checkin", {"cup_id": cup, "kind": "pair", "name": "Eva Ernst", "partner_name": "Finn Fuchs"})
+    d0 = app.break_deadline(s.entrants[ea])
+    check(d0 == t0 + 3600 + app.BREAK_LIMIT, "somebody joins the list: ten minutes from then, not from the break")
+    v = hall(app, ka, "", post=False)
+    check(v["breaks"].get(ea) == d0 and cup in v["break_limit"], "the phone knows when the break ends")
+    hall(app, kc, "", post=False)
+    check(cup in hall(app, kc, "", post=False)["break_limit"], "and the others know a break is limited now")
+    s.clock = lambda: d0 - 60
+    app.sweep(now=d0 - 60)
+    check(s.entrants[ea].active, "nine minutes: still theirs")
+    s.clock = lambda: d0 + 1
+    app.sweep(now=d0 + 1)
+    check(not s.entrants[ea].active and ea in s.break_out, "ten minutes: the place goes to the list")
+    eva = s.registrations[w_reg(app, "Eva Ernst")]
+    check(eva.status == "confirmed", "and the head of the list moves in")
+    check(ea in hall(app, ka, "", post=False)["break_out"], "the phone says why")
+    r = hall(app, ka, "leave", {"eid": ea, "on": 0})
+    check(r.get("waitlist") == 1 and not s.entrants[ea].active, "back: the end of the waiting list")
+    # the warning: once, two minutes ahead, with "Wieder da" on it
+    from tt.push import Push
+    got = []
+    app.push = Push(app, d, sender=lambda sub, payload, *a, **kw: got.append((sub["endpoint"], payload)) or 201)
+    ke, ee = w["key"], eva.entrant_id
+    check(app.entrant_status(s.entrants[ee]) == "waiting", "Eva and Finn wait in the line")
+    _srv.phone(app, ke, "push_subscribe", {"sub": _sub(), "lang": "de"}, True)
+    s.clock = lambda: t0 + 7200
+    hall(app, ke, "rest", {"eid": ee, "on": 1})
+    dc = app.break_deadline(s.entrants[ee])
+    s.clock = lambda: dc - 200
+    app.push.pump(now=dc - 200)
+    check(not any(p["title"].startswith("Eure Pause") for _, p in got), "not before the last two minutes")
+    s.clock = lambda: dc - 100
+    app.push.pump(now=dc - 100)
+    app.push.pump(now=dc - 90)
+    warn = [p for _, p in got if p["title"].startswith("Eure Pause")]
+    check(len(warn) == 1 and warn[0]["acts"][0]["op"] == "rest" and warn[0]["acts"][0]["data"]["on"] is False,
+          "two minutes ahead: one push, with Wieder da on it")
+    # a break at the table starts its clock only once the match is over
+    s.clock = real
+    shutil.rmtree(d)
+
+
+def test_open_play_cut_to_ko():
+    print("\n[open play: the admin cuts to a knockout — by wins, the rest play free or are done]")
+    for rest in ("free", "done"):
+        app, d = fresh()
+        s = app.store
+        cup = doubles_night(app, tables=2)
+        keys = {}
+        for i in range(8):
+            k, e, _ = pair_in(app, cup, f"T{i} Alt", f"U{i} Berg")
+            keys[e] = k
+        f = s.formats[s.cups[cup].format_id]
+        for _ in range(12):
+            finish(app, on_table(app, 1)); finish(app, on_table(app, 2))
+        live = [m for m in s.matches.values() if m.status == "live"]
+        check(raises(lambda: app.act("admin", "open_cut_ko", {"id": f.id, "size": 9, "rest": rest})),
+              "no more than there are teams")
+        check(raises(lambda: app.act("public", "open_cut_ko", {"id": f.id, "size": 4, "rest": rest}), PermissionError),
+              "only the admin cuts")
+        table_before = [r["entrant_id"] for r in f.standings(s)[0]["rows"]]
+        app.act("admin", "open_cut_ko", {"id": f.id, "size": 4, "rest": rest})
+        check(f.phase == "closing" and all(m.status == "live" for m in live),
+              "cut: what is on the tables keeps playing")
+        check(not any(m.status == "live" and m.id not in {x.id for x in live} for m in s.matches.values()),
+              "and nobody new is paired")
+        for m in live:
+            finish(app, m)
+        check(f.phase == "ko", "the last result in: the bracket is drawn")
+        top = [r["entrant_id"] for r in f.standings(s)[0]["rows"]][:4]
+        check(list(f.config["ko_seeds"]) == top, "from the top four by wins, in that order")
+        ko = [m for m in s.matches.values() if m.meta.get("phase") == "ko" and m.status == "live"]
+        check(len(ko) == 2, "both semi-finals go on the two tables")
+        before = [dict(r) for r in f.standings(s)[0]["rows"]]
+        while not f.is_complete(s):
+            m = next(m for m in s.matches.values() if m.meta.get("phase") == "ko" and m.status == "live")
+            finish(app, m)
+            free = [m for m in s.matches.values() if m.meta.get("phase") == "free" and m.status == "live"]
+            for m in free:
+                check(not set(top) & {m.entrant_a, m.entrant_b}, "free play never takes a qualifier")
+        after = f.standings(s)[0]["rows"]
+        check([(r["entrant_id"], r["won"]) for r in after] == [(r["entrant_id"], r["won"]) for r in before],
+              "knockout results leave the open-play table as it was")
+        others = [e for e in keys if e not in top]
+        fp = [m for m in s.matches.values() if m.meta.get("phase") == "free"]
+        if rest == "free":
+            check(fp and all({m.entrant_a, m.entrant_b} <= set(others) for m in fp),
+                  "free: the others play on, among themselves")
+        else:
+            check(not fp, "done: nobody else is paired")
+        check(f.is_complete(s), "the final decides it")
+        shutil.rmtree(d)
+
+
 def test_challenges_do_not_starve():
     print("\n[2: with challenges flying, everybody still plays]")
     import random
@@ -1031,6 +1142,8 @@ def run():
     test_challenge_at_the_referee()
     test_not_the_team_on_the_table_with_you()
     test_a_challenge_has_its_place()
+    test_a_break_while_somebody_waits()
+    test_open_play_cut_to_ko()
     test_challenge_silence_and_settings()
     test_challenges_do_not_starve()
     test_challenge_calls()

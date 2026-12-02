@@ -623,16 +623,78 @@ class OpenPlay(Format):
     default_priority = 10
 
     def uses_queue(self):
-        return True
+        # after the cut to a knockout the line is only for free play, and
+        # only where the organiser chose it for those who did not qualify
+        return self.phase != "ko" or self.ko_rest() == "free"
 
     def takes_new_entrants(self):
-        return self.status != "done"
+        return self.status != "done" and self.phase not in ("closing", "ko")
 
     def start(self, store):
         self.status = "running"
 
     def mode(self):
         return self.config.get("mode", "pairs")   # pairs | singles | scramble
+
+    # -- the cut to a knockout (round 2). The admin cuts; nobody new is
+    # paired ("closing"); what is on a table finishes and counts; then the
+    # top of the table by wins goes into a seeded bracket. Those who did
+    # not make it either play on for fun on tables the bracket does not
+    # need ("free", counting for nothing) or are done ("done").
+    def ko_rest(self):
+        return self.config.get("ko_rest", "done")
+
+    def cut_to_ko(self, store, size=8, rest="done"):
+        if self.status != "running" or self.phase in ("closing", "ko") or self.mode() == "scramble":
+            return False
+        store.append("format_update", {"id": self.id, "phase": "closing",
+                                       "config": {"ko_size": int(size), "ko_rest": rest}})
+        # a challenge still waiting is for open play, which is over
+        for c in store.active_challenges(self.id):
+            store.append("challenge_answer", {"id": c["id"], "state": "withdrawn"})
+        self.tick(store)
+        return True
+
+    def tick(self, store):
+        if self.status != "running":
+            return
+        if self.phase == "ko":
+            self._maybe_redraw(store)
+            return
+        if self.phase != "closing":
+            return
+        # the last open-play match is in: draw
+        if any(m.format_id == self.id and m.status in ("live", "pending")
+               and m.meta.get("phase", "open") == "open" for m in store.matches.values()):
+            return
+        seeded = self._qualifiers(store) or []
+        if len(seeded) < 2:
+            return
+        for m in store.matches.values():
+            if m.format_id == self.id and m.status == "pending":
+                store.append("match_void", {"match_id": m.id})
+        keep = self.ko_rest() == "free"
+        for q in [q.entrant_id for q in store.queue if q.format_id == self.id]:
+            if not keep or q in seeded:
+                store.append("queue_leave", {"entrant_id": q, "opt_out": False})
+        self._build_ko(store, seeded)
+
+    def _qualifiers(self, store):
+        blocks = self.standings(store)
+        rows = blocks[0]["rows"] if blocks else []
+        n = max(2, int(self.config.get("ko_size", 8)))
+        return [r["entrant_id"] for r in rows if not store.withdrawn(r["entrant_id"])][:n]
+
+    def on_result(self, store, m):
+        if m.meta.get("phase") == "ko":
+            ko_on_result(store, m)
+
+    def view(self, store):
+        b = bracket_view(store, self.id) if self.phase == "ko" else None
+        return {"bracket": b} if b else {}
+
+    def can_redispatch_pending(self):
+        return self.phase == "ko"      # bracket fixtures are real; open play pairs on the spot
 
     def by_results(self):
         """Pair people who are doing about as well as each other tonight —
@@ -654,6 +716,8 @@ class OpenPlay(Format):
         for m in store.matches.values():
             if m.format_id != self.id or m.status != "done" or m.meta.get("bye"):
                 continue
+            if m.meta.get("phase", "open") != "open":
+                continue                 # the knockout and free play count for nothing here
             gw = sum(1 for g in m.games if g[0] > g[1])
             gl = sum(1 for g in m.games if g[1] > g[0])
             pa = sum(g[0] for g in m.games)
@@ -695,11 +759,19 @@ class OpenPlay(Format):
     def min_entries(self):
         return 4 if self.mode() == "scramble" else 2
 
-    def can_redispatch_pending(self):
-        return False          # open play pairs at the moment of seating
-
     def propose(self, store, busy, force=False):
-        entries = self._entries(store, busy)
+        if self.phase == "closing":
+            return None                  # cut: nobody new until the draw
+        if self.phase == "ko":
+            p = self._pending(store, busy)
+            if p or self.ko_rest() != "free":
+                return p
+            return self._pair(store, busy, force, skip=set(self.config.get("ko_seeds") or []))
+        return self._pair(store, busy, force)
+
+    def _pair(self, store, busy, force=False, skip=frozenset()):
+        free_play = bool(skip)
+        entries = [q for q in self._entries(store, busy) if q.entrant_id not in skip]
         if len(entries) < self.min_entries():
             return None
         if self.mode() == "scramble":
@@ -747,8 +819,8 @@ class OpenPlay(Format):
         # front of the line and both are free. No tolerance and no rematch
         # penalty: they asked for this opponent.
         # one side on a break: nobody is held for them meanwhile
-        ch = {c: (x, y) for c, (x, y) in self.challenge_pairs(store).items()
-              if x not in store.opted_out and y not in store.opted_out}
+        ch = {} if free_play else {c: (x, y) for c, (x, y) in self.challenge_pairs(store).items()
+                                   if x not in store.opted_out and y not in store.opted_out}
         held = {e for pair in ch.values() for e in pair}
         pool = [q for q in entries if q.entrant_id not in held]
         # a team that has waited through at least one seating comes before a
@@ -776,7 +848,8 @@ class OpenPlay(Format):
         a, b = found
         return Proposal(self.id, create=dict(
             format_id=self.id, entrant_a=a.entrant_id, entrant_b=b.entrant_id,
-            label="Open play", meta={"phase": "open"},
+            label="Free play" if free_play else "Open play",
+            meta={"phase": "free" if free_play else "open"},
             scoring=self.scoring().to_dict(),
         ), entrants=[a.entrant_id, b.entrant_id])
 
@@ -821,7 +894,7 @@ class OpenPlay(Format):
 
     def challenge_pairs(self, store):
         """Accepted challenges in this draw still to be seated: id -> (from, to)."""
-        if self.mode() == "scramble" or not getattr(store, "challenges", None):
+        if self.mode() == "scramble" or not getattr(store, "challenges", None) or self.phase in ("closing", "ko"):
             return {}
         return {c["id"]: (c["from"], c["to"]) for c in store.active_challenges(self.id)
                 if store.challenge_state(c) == "accepted"}
@@ -905,11 +978,21 @@ class OpenPlay(Format):
         # a plain table — wins, then games, then points — for whoever wants
         # to be on top of it. The form pairing uses stays the pairing's own:
         # it is a tool for balanced matches, not a score to show anybody
-        return [{"group": "Open play",
-                 "rows": _table(store, rec, ids, points=not self.scoring().sets_only())}]
+        rows = _table(store, rec, ids, points=not self.scoring().sets_only())
+        # by wins, then fewer losses (the same wins from fewer matches), then
+        # sets, then points — the order the console shows and the cut to a
+        # knockout takes
+        rows.sort(key=lambda x: (-x["won"], x["lost"], -x["game_diff"], -x["point_diff"], x["name"]))
+        for i, r in enumerate(rows, 1):
+            r["rank"] = i
+        return [{"group": "Open play", "rows": rows}]
 
     def is_complete(self, store):
-        return False
+        # open play never ends by itself; a knockout after the cut does
+        if self.phase != "ko":
+            return False
+        ko = self._ko_matches(store)
+        return bool(ko) and all(m.status == "done" for m in ko)
 
 
 # --------------------------------------------------------------- round robin
