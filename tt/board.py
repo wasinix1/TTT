@@ -115,13 +115,17 @@ def cup_board(store, cup_id, app):
                         # paused or being removed: this is its last match
                         "last": bool(t.paused),
                         # a result waiting for an answer: nobody asks "fertig?"
-                        "entered": bool(store.open_claims(m))})
+                        "entered": bool(store.open_claims(m)),
+                        # a knockout round after open play's cut: the wall names it
+                        "round": m.meta.get("round_name") if m.meta.get("phase") == "ko" else None})
 
     rows = []
     # scheduled fixtures first — they outrank open play for a table, so they
     # outrank it on the board too
     for f in running:
-        if f.uses_queue():
+        # open play after its cut: the bracket is fixtures, even while the
+        # others play on for fun from the line
+        if f.uses_queue() and getattr(f, "phase", "") != "ko":
             continue
         for m in f.pending_fixtures(store):
             rows.append({
@@ -141,12 +145,22 @@ def cup_board(store, cup_id, app):
     for f in running:
         if not f.uses_queue():
             continue
+        if getattr(f, "phase", "") == "closing":
+            continue                     # cut to a knockout: nobody new is paired
+        free_play = getattr(f, "phase", "") == "ko"
+        first = len(rows)
         qs = sorted([q for q in store.queue if q.format_id == f.id],
                     key=lambda q: (-q.passes, q.joined_seq))
         # scramble doubles draws four people a match, not two
         need = f.min_entries() if hasattr(f, "min_entries") else 2
         if len(qs) >= need:
-            prop = f.propose(store, busy) or f.propose(store, busy, force=True)
+            if getattr(f, "phase", "") == "ko" and hasattr(f, "_pair"):
+                # free play after the cut: never the bracket's fixtures again
+                seeds = set(f.config.get("ko_seeds") or [])
+                qs = [q for q in qs if q.entrant_id not in seeds]
+                prop = f._pair(store, busy, skip=seeds) or f._pair(store, busy, True, skip=seeds)
+            else:
+                prop = f.propose(store, busy) or f.propose(store, busy, force=True)
             if prop and len(prop.entrants) >= 2:
                 ents = list(prop.entrants)
                 meta = (prop.create or {}).get("meta") or {}
@@ -195,6 +209,9 @@ def cup_board(store, cup_id, app):
                 row.pop("_need", None)
                 wait[i] = row
         rows.extend(wait)
+        if free_play:                    # after the cut: for fun, counts for nothing
+            for r in rows[first:]:
+                r["free"] = True
 
     seat = 0                     # which match-slot this row is waiting for
     fill = None                  # [slot, how many so far, how many it takes]

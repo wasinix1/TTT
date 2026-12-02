@@ -1077,6 +1077,30 @@ class App:
     def op_reset_format(self, p):
         self.store.append("format_reset", p)
 
+    def op_open_cut_ko(self, p):
+        """Open play: the admin's cut to a knockout (round 2). `size` teams by
+        wins; `rest` is "free" (the others play on for fun on spare tables)
+        or "done". Nobody new is paired from now; what is on a table
+        finishes and counts, then the bracket is drawn (formats.OpenPlay)."""
+        s = self.store
+        f = s.formats.get(p.get("id") or "")
+        if not f or f.kind != "open_play" or f.status != "running":
+            raise ValueError("Only a running open-play draw can be cut to a knockout.")
+        if f.mode() == "scramble":
+            raise ValueError("Scramble doubles have no fixed teams to put in a bracket.")
+        if f.phase in ("closing", "ko"):
+            raise ValueError("This draw has already been cut.")
+        teams = [e for e in f.entrant_ids if not s.withdrawn(e)]
+        size = int(p.get("size") or 0)
+        if size < 2 or size > len(teams):
+            raise ValueError(f"Pick between 2 and {len(teams)} teams.")
+        rest = p.get("rest") if p.get("rest") in ("free", "done") else None
+        if not rest:
+            raise ValueError("Say what the others do: free play or done.")
+        f.cut_to_ko(s, size, rest)
+        dispatch.tick(s)
+        return {"phase": f.phase}
+
     def op_swiss_cut_ko(self, p):
         s = self.store
         f = s.formats[p["id"]]
@@ -1174,11 +1198,66 @@ class App:
                 continue
             try:
                 moved = self._lapse(cup) or moved
+                moved = self._break_limit(cup) or moved
                 moved = self._move_up(cup) or moved
             except Exception:
                 import traceback
                 traceback.print_exc()
         return moved
+
+    # A break while somebody in the hall waits for a place in a full cup
+    # (round 2): ten minutes, counted from whichever came later — the break
+    # or somebody joining the waiting list. Then the place goes to the
+    # list; the team keeps its results and goes to the back of the list
+    # when it says it is back. Warned two minutes ahead (push.py, phone).
+    BREAK_LIMIT = 10 * 60
+    BREAK_WARN = 2 * 60
+
+    def _list_waiting_since(self, cup):
+        """Since when somebody has been on this cup's live waiting list in
+        the hall, while the cup is full. None when nobody is waiting. Kept
+        in memory: after a restart the clock starts again — on the lenient
+        side."""
+        s = self.store
+        if not hasattr(self, "_list_seen"):
+            self._list_seen = {}
+        waiting = s.live_list_open() == "waitlist" and s.waiting_list(cup.id, "waitlist") \
+            and not s.cup_has_room(cup)
+        if not waiting:
+            self._list_seen.pop(cup.id, None)
+            return None
+        return self._list_seen.setdefault(cup.id, s.clock())
+
+    def break_deadline(self, e):
+        """When this entrant's break costs them their place, or None."""
+        s = self.store
+        cup = s.cups.get(e.cup_id) if e else None
+        if not cup or not e.active or e.id not in s.opted_out or e.id not in s.rest_since:
+            return None
+        if self.entrant_status(e) == "playing":
+            return None                  # a break after this match: not yet
+        since = self._list_waiting_since(cup)
+        if since is None:
+            return None
+        # a break asked for at the table begins when that match is over
+        last = max([m.done_ts or 0 for m in s.matches.values() if m.status == "done"
+                    and e.id in (m.entrant_a, m.entrant_b)] or [0])
+        return max(s.rest_since[e.id], since, last) + self.BREAK_LIMIT
+
+    def _break_limit(self, cup):
+        s = self.store
+        if not s.shows_console():
+            return False
+        now = s.clock()
+        gone = False
+        for e in list(s.entrants.values()):
+            if e.cup_id != cup.id:
+                continue
+            d = self.break_deadline(e)
+            if d is not None and now >= d:
+                s.append("entrant_update", {"id": e.id, "active": False, "why": "break"})
+                gone = True
+        return gone
 
     def _lapse(self, cup, now=None, force=False):
         """Entries made ahead that never came stop holding their place: at
@@ -3337,7 +3416,7 @@ OP_LEVEL = {
     "add_player": 2, "update_player": 2, "add_team": 2, "update_entrant": 2,
     "set_table": 2, "remove_table": 2, "share_tables": 2, "lend_table": 2, "split_tables": 2,
     "add_format": 2, "update_format": 2, "start_format": 2, "remove_format": 2,
-    "reset_format": 2, "swiss_cut_ko": 2, "set_resting": 1, "withdraw": 2,
+    "reset_format": 2, "swiss_cut_ko": 2, "open_cut_ko": 2, "set_resting": 1, "withdraw": 2,
     "add_cup": 2, "update_cup": 2, "remove_cup": 2, "merge_cups": 2,
     "join_queue": 1, "leave_queue": 1,
     "report": 1, "void_match": 1, "reopen_match": 1, "put_back": 2, "assign": 2, "queue_front": 2,
@@ -3921,6 +4000,21 @@ def phone_view(app, pid, code=""):
         # on a live waiting list, or checked in alone waiting for a partner
         out["waiting"] = app.waiting_for(pid)
         out["challenges"] = app.challenge_view(pid)
+        # breaks while somebody waits for a place (round 2): when each ends,
+        # which cups would limit one, and who already lost their place to it
+        ents = play.entrants_of(s, pid)
+        out["breaks"] = {e.id: d for e in ents for d in [app.break_deadline(e)] if d}
+        out["break_limit"] = sorted({e.cup_id for e in ents if s.cups.get(e.cup_id)
+                                     and app._list_waiting_since(s.cups[e.cup_id]) is not None})
+        out["break_out"] = [e.id for e in ents if e.id in s.break_out]
+        # open play cut to a knockout: in it, playing on for fun, or done
+        ko = {}
+        for e in ents:
+            cup = s.cups.get(e.cup_id)
+            f = s.formats.get(cup.format_id or "") if cup else None
+            if f and f.kind == "open_play" and f.phase == "ko":
+                ko[e.id] = "in" if e.id in (f.config.get("ko_seeds") or []) else f.ko_rest()
+        out["ko"] = ko
         # already checked into something tonight: the other self-checkin
         # cups still open that this person has not joined yet — "also join"
         if venue:
