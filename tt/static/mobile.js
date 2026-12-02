@@ -119,7 +119,10 @@ const STR = {
     npQ: () => 'The match doesn’t count, and both sides are back in the line.', npYes: 'Yes, not played',
     tfH: t => `${t} looks empty?`, tfP: m => `A match there has been going for ${m} minutes with nothing entered. If nobody is playing there any more, free the table — then you’re on.`,
     tfGo: t => `${t} is empty`, tfSure: 'Really empty?', tfQ: 'Anyone still playing there loses their match — it won’t count.', tfYes: t => `Yes, ${t} is empty`,
-    rsH: () => 'Need to step away?', rsQ: (eta, pos) => `You’re ${eta != null ? `up in about ${eta} min` : pos ? `number ${pos} in line` : 'up soon'}. Usually enough for a quick break — and you keep your place. With Break, the waiting list moves up after 10 minutes.`,
+    rsH: () => 'Need to step away?', rsQ: (eta, pos) => eta != null && eta < 10
+      ? `You’re up in about ${eta} min — enough for something quick, otherwise take a break. With a break, the waiting list moves up after 10 minutes.`
+      : `You’re ${eta != null ? `up in about ${eta} min` : pos ? `number ${pos} in line` : 'not up yet'}. Until then you keep your place without a break. With a break, the waiting list moves up after 10 minutes.`,
+    rsSoon: () => 'You’re up next. Leave now and the wall calls you for nothing — better take a break. With a break, the waiting list moves up after 10 minutes.',
     rsYes: 'Break anyway', rsNo: () => 'Stay in line',
     brkUntil: t => `Break until ${t}`, brkWhy: () => 'Someone is waiting for a place. If you’re not back by then, the waiting list moves up — your results stay.',
     brkLostH: 'Your place has gone', brkLost: () => 'Your break ran over 10 minutes while someone waited for a place. Your results stay. Back? Then you go to the end of the waiting list.',
@@ -310,7 +313,10 @@ const STR = {
     tfH: t => `${t} sieht leer aus?`, tfP: (m, pl) => `Dort läuft seit ${m} Minuten ein Spiel, und nichts ist eingetragen. Spielt dort niemand mehr, ${pl ? 'gebt' : 'gib'} den Tisch frei — dann geht es los.`,
     tfGo: t => `${t} ist leer`, tfSure: 'Wirklich leer?', tfQ: 'Wer dort noch spielt, verliert sein Spiel — es zählt nicht.', tfYes: t => `Ja, ${t} ist leer`,
     rsH: pl => pl ? 'Ihr müsst kurz weg?' : 'Du musst kurz weg?',
-    rsQ: (eta, pos, pl) => `${pl ? 'Ihr seid' : 'Du bist'} ${eta != null ? `in ca. ${eta} Min.` : pos ? `auf Platz ${pos}` : 'bald'} dran. Für kurz weg reicht das meist — und ${pl ? 'ihr behaltet euren' : 'du behältst deinen'} Platz. Mit Pause rückt nach 10 Minuten die Warteliste nach.`,
+    rsQ: (eta, pos, pl) => eta != null && eta < 10
+      ? `${pl ? 'Ihr seid' : 'Du bist'} in ca. ${eta} Min. dran — für ganz kurz reicht das, sonst Pause. Mit Pause rückt nach 10 Minuten die Warteliste nach.`
+      : `${pl ? 'Ihr seid' : 'Du bist'} ${eta != null ? `erst in ca. ${eta} Min.` : pos ? `auf Platz ${pos}` : 'noch nicht gleich'} dran. Bis dahin ${pl ? 'behaltet ihr euren' : 'behältst du deinen'} Platz auch ohne Pause. Mit Pause rückt nach 10 Minuten die Warteliste nach.`,
+    rsSoon: pl => `${pl ? 'Ihr seid' : 'Du bist'} gleich dran. ${pl ? 'Geht ihr' : 'Gehst du'} jetzt, ruft die Wand ${pl ? 'euch' : 'dich'} vergeblich — dann lieber Pause. Mit Pause rückt nach 10 Minuten die Warteliste nach.`,
     rsYes: 'Trotzdem Pause', rsNo: pl => pl ? 'Wir bleiben dran' : 'Ich bleibe dran',
     brkUntil: t => `Pause bis ${t}`, brkWhy: pl => `Jemand wartet auf einen Platz. ${pl ? 'Seid ihr' : 'Bist du'} bis dahin nicht zurück, rückt die Warteliste nach — ${pl ? 'eure' : 'deine'} Ergebnisse bleiben.`,
     brkLostH: 'Euer Platz ist weitergegangen', brkLost: pl => `${pl ? 'Eure' : 'Deine'} Pause war länger als 10 Minuten, und jemand hat auf einen Platz gewartet. ${pl ? 'Eure' : 'Deine'} Ergebnisse bleiben. Wieder da? Dann ${pl ? 'kommt ihr' : 'kommst du'} hinten auf die Warteliste.`,
@@ -1378,10 +1384,17 @@ function actionButtons(v, x, offer) {
   const me = (S.entrants || []).find(e => e.id === x.eid);
   const pl = !!me && me.player_ids.length > 1;
   if (x.state === 'waiting' || x.state === 'drawn' || x.state === 'entered') {
-    if (limited && ui.restAsk === x.eid) return `<div class="leaveq"><b>${esc(L.rsH(pl))}</b>
-        <p>${esc(L.rsQ(x.eta_min, x.position, pl))}</p>
-        <div class="acts"><button class="btn red wide" data-act="rest-ask" data-eid="">${esc(L.rsNo(pl))}</button>
-          <button class="btn ghost" data-act="rest" data-eid="${esc(x.eid)}" data-on="1">${esc(L.rsYes)}</button></div></div>` + offer;
+    if (limited && ui.restAsk === x.eid) {
+      // the advice follows the time they have: up next — a break is what
+      // keeps the wall from calling them in vain; otherwise only the facts,
+      // and how long they need is theirs to judge
+      const soon = x.on_deck || (x.eta_min != null && x.eta_min <= 3);
+      const pause = `<button class="btn ${soon ? 'red wide' : 'ghost'}" data-act="rest" data-eid="${esc(x.eid)}" data-on="1">${esc(L.pause)}</button>`;
+      const stay = `<button class="btn ghost" data-act="rest-ask" data-eid="">${esc(soon ? L.lvNo : L.rsNo(pl))}</button>`;
+      const text = soon ? L.rsSoon(pl) : L.rsQ(x.eta_min, x.position, pl);
+      return `<div class="leaveq"><b>${esc(L.rsH(pl))}</b><p>${esc(text)}</p>
+        <div class="acts">${soon ? pause + stay : stay + pause}</div></div>` + offer;
+    }
     return `<div class="acts"><button class="btn ghost small" data-act="${limited ? 'rest-ask' : 'rest'}" data-eid="${esc(x.eid)}" data-on="1">${esc(L.pause)}</button></div>` + offer;
   }
   if (x.state === 'resting') {
