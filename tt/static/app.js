@@ -843,6 +843,8 @@ function upTail(r) {
       ? `<button class="link" data-act="seat" data-m="${r.id}">Seat now</button>` : '',
     r.kind === 'fixture' && isAdmin()
       ? `<button class="link" data-act="put-back" data-m="${r.id}">Put back</button>` : '',
+    r.kind === 'waiting' && isAdmin()
+      ? `<button class="link" data-act="to-front" data-e="${r.id}" data-n="${esc(nice(r.a))}">To front</button>` : '',
     r.kind === 'waiting' && canScore()
       ? `<button class="link" data-act="rest" data-e="${r.id}" data-n="${esc(nice(r.a))}">Sit out</button>` : '',
     r.kind === 'fixture' && canScore()
@@ -4164,6 +4166,14 @@ document.addEventListener('click', async e => {
     if (out.table) return toast(`Seated on table ${out.table}`, `${nm(row.a)} vs ${nm(row.b)} are on`);
     return toast('Moved to the front', 'The next free table goes to them',
       () => api('queue_front', { match_id: mid, restore: out.was }));
+  }
+  if (a === 'to-front') {
+    const eid = b.dataset.e, who = b.dataset.n;
+    const out = await api('queue_to_front', { entrant_id: eid });
+    if (!out) return;
+    if (out.table) return toast(`${who} on table ${out.table}`, 'A table was free, so they went straight on');
+    return toast(`${who} to the front`, 'The next match in this queue is made around them',
+      () => api('queue_to_front', { entrant_id: eid, restore: out.was }));
   }
   if (a === 'toast-undo') {
     const f = toastUndo; toastUndo = null; $('toast').hidden = true;
