@@ -83,14 +83,19 @@ sides of the table. Every change a phone makes is logged as `phone`.
 ## The line
 
 - **Checking in.** Three ways in, all through the door's own `admit`, so it
-  is exactly what the desk would have made:
+  is exactly what the desk would have made. The screen asks for the name
+  first (*Wie heißt du?*), because most people coming in signed up ahead;
+  on an evening nobody signed up for it opens straight on the walk-in form:
   - an entry this phone made at home: one tap (the landing page saved it);
-  - an entry made ahead elsewhere: it turns up once you type the first two
-    letters of the name (`checkin_find`). The list of who signed up is never
-    sent whole;
-  - a walk-in: first and last name, as on the form at home, and for a
-    doubles cup the partner's too, or *looking for a partner*, who waits on
-    the list until the next one checks in alone.
+  - an entry made ahead elsewhere, in any cup: it turns up once you type the
+    first two letters of a first or last name (`checkin_find`). The list of
+    who signed up is never sent whole, and what comes back is the public
+    short name — first names, and only as much of a surname as tells two of
+    a first name apart (`Store.shorten`, the rule of `Store.labels`);
+  - a walk-in, after *Nicht angemeldet? Spontan mitspielen*: the cup, then
+    first and last name, as on the form at home, and for a doubles cup the
+    partner's too, or *looking for a partner*, who waits until the next one
+    checks in alone.
 
   Who somebody is follows `docs/player-identity.md`. When only the desk can
   tell — a surname a typo away from somebody's here — the phone is sent to
@@ -266,8 +271,11 @@ neither holds a place:
   walk-in goes behind them.
 - Moving up is worked out after every action and every few seconds, like
   the queue, and writes ordinary events, so undo and the log work.
-- Somebody looking for a partner moves up only together with a partner. A
-  lone one keeps first place while pairs behind move past.
+- Somebody looking for a partner holds no place until matched: two of them
+  are one team and share one, and one left on their own — their match
+  dropped out — is looking again and frees it. So a lone one is never on a
+  list for a place; the second, who would make a team that needs one, is,
+  and they move up together. While a lone one waits, pairs behind move past.
 - **Hold time.** An entry from home holds its place until 15 minutes after
   the start (or after the doors, if they opened later); Setup → Players on
   their own has it per cup, with *never*. After that, entries nobody checked
@@ -329,7 +337,15 @@ on their own), one entry may challenge another to be its next opponent:
 - An accepted challenge is one place in the line: the place of whichever
   of the two is further back. It is one row on the wall and on both phones
   ("A fordert B"), neither side is paired with anybody else meanwhile, and
-  it is played when that place is at the front. Nobody else is overtaken.
+  it is played when that place is at the front. Nobody else is overtaken:
+  whoever is ahead of that place stays ahead on the wall and the phones
+  too, with *Gegen: noch offen* if nobody free is left to pair them with
+  yet — the teams coming off the next table will be.
+- The pairing shown as next is a promise. Neither of its two sides can be
+  challenged (*ist als Nächstes dran*), nor challenge anybody, until it is
+  played; a challenge sent earlier cannot be accepted once one side is up
+  next. The phone, the referee and the server all read it from the board
+  (`App._shown_next`).
   With one side still on a table, the other's row waits for them (*nach
   dem laufenden Spiel*); with one side on a break, nobody is held.
 - One challenge per entry at a time, either way round; not the opponent you

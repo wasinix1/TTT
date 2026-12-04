@@ -262,6 +262,7 @@ details.fold summary i{font-style:normal;color:var(--ink);font-size:18px;transit
 details.fold[open] summary i{transform:rotate(45deg)}
 details.fold .in{padding-bottom:12px}
 /* Fordern: a real button, outlined in ink with a faint warm glow */
+p.note.chnext{margin:16px var(--pad) 0;font-size:15px;line-height:1.4;color:var(--ink-2)}
 .chgo2{display:block;width:calc(100% - 2 * var(--pad));margin:14px var(--pad) 0;padding:0;background:none}
 .chgo2 .chb{display:flex;align-items:center;justify-content:center;gap:8px;height:50px;border-radius:999px;
   color:var(--ink);font-weight:700;font-size:16px;letter-spacing:-.01em;background:var(--bone);
@@ -554,6 +555,10 @@ a.btn{text-decoration:none}
 .c2go[disabled]{opacity:.35}
 .c2links{display:flex;justify-content:space-between;margin-top:14px;font-size:14px}
 .c2links .link{color:var(--ink-2);font-weight:600}
+.c2links.end{justify-content:flex-end}
+.c2hint{margin:10px 0 0;font-size:14.5px;line-height:1.4;color:var(--ink-2)}
+.c2hint:empty{display:none}
+.c2go[hidden]{display:none}
 .intro li b{font-weight:800;text-transform:uppercase;letter-spacing:.04em;font-size:13.5px}
 /* won / lost in a verdict: readable on the ink cards */
 .v-won{color:#5FD38E}

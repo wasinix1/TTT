@@ -1152,7 +1152,7 @@ class App:
         regs = s.regs_for_cup(cup.id)
         seekers = sum(r.kind == "seeking" for r in regs) + k
         taken = (sum(1 for e in s.entrants.values() if e.cup_id == cup.id and e.active)
-                 + sum(r.kind != "seeking" for r in regs) + (seekers + 1) // 2)
+                 + sum(r.kind != "seeking" for r in regs) + seekers // 2)
         return taken <= cup.max_entrants
 
     def _lone_seeker(self, cup, present=False):
@@ -1413,14 +1413,31 @@ class App:
     def _challenge_busy(self, eid, fid):
         return any(eid in (c["from"], c["to"]) for c in self.store.active_challenges(fid))
 
+    def _shown_next(self, fid):
+        """The two sides shown as the next match in this draw — on the wall
+        and on their phones, from the board itself. A pairing people have
+        seen is a promise: neither side is challenged away from it, nor
+        challenges anybody else, until it is played."""
+        s = self.store
+        cid = s.cup_key(s.formats.get(fid))
+        if not cid:
+            return set()
+        row = next((r for r in board.cup_board_cached(s, cid, self)["up"]
+                    if r["kind"] == "pairing" and not r.get("challenge")
+                    and len(r["entrants"]) == 2), None)
+        return set(row["entrants"]) if row else set()
+
     def challenge_targets(self, eid):
         """Who this entry may challenge right now, and why not, if nobody."""
         s = self.store
         f = self._challenge_draw(eid)
         if not f or self._challenge_busy(eid, f.id):
             return []
+        nxt = self._shown_next(f.id)
+        if eid in nxt:
+            return []                 # up next: that match first
         # not the side they just played, nor the one they are playing now
-        last = {self._last_opponent(eid, f.id), self._now_opponent(eid, f.id)}
+        last = {self._last_opponent(eid, f.id), self._now_opponent(eid, f.id)} | nxt
         return [o for o in f.entrant_ids if o != eid and o not in last
                 and s.entrants.get(o) and s.entrants[o].active
                 and not self._challenge_busy(o, f.id)]
@@ -1444,6 +1461,11 @@ class App:
             raise ValueError("Gegen die spielt ihr gerade.")
         if self._last_opponent(me.id, f.id) == to:
             raise ValueError("Gegen die habt ihr gerade erst gespielt.")
+        nxt = self._shown_next(f.id)
+        if me.id in nxt:
+            raise ValueError("Ihr seid als Nächstes dran — fordern geht nach diesem Spiel.")
+        if to in nxt:
+            raise ValueError(f"{s.entrant_name(to)} ist als Nächstes dran — fordern geht nach deren Spiel.")
         auto = bool(s.cup_rule(s.cup_of_format(f), "challenge_auto"))
         cid = s.append("challenge_open", {"from": me.id, "to": to, "format_id": f.id,
                                           "accepted": auto})
@@ -1468,6 +1490,10 @@ class App:
             raise ValueError("Das ist nicht eure Forderung.")
         if st != "open":
             return {"state": st}
+        if p.get("yes") and self._shown_next(c["format_id"]) & {c["from"], c["to"]}:
+            # shown as the next match since it was sent: that one first
+            raise ValueError("Eine der beiden Seiten ist inzwischen als Nächstes dran "
+                             "— annehmen geht nach diesem Spiel.")
         s.append("challenge_answer", {"id": c["id"], "yes": bool(p.get("yes"))})
         return {"state": "accepted" if p.get("yes") else "declined",
                 "by": s.entrant_name(c["from"])}
@@ -1488,6 +1514,10 @@ class App:
                      if {c["from"], c["to"]} == {a, b}), None)
         if same:
             if s.challenge_state(same) == "open":
+                up = self._shown_next(f.id) & {a, b}
+                if up:
+                    raise ValueError(f"{s.entrant_name(next(iter(up)))} are up next on the wall — "
+                                     "challenge after that match.")
                 s.append("challenge_answer", {"id": same["id"], "yes": True})
             return {"id": same["id"], "state": "accepted",
                     "from": s.entrant_name(same["from"]), "to": s.entrant_name(same["to"])}
@@ -1498,6 +1528,10 @@ class App:
             raise ValueError("They are playing each other right now.")
         if self._last_opponent(a, f.id) == b:
             raise ValueError("They just played each other.")
+        up = self._shown_next(f.id) & {a, b}
+        if up:
+            raise ValueError(f"{s.entrant_name(next(iter(up)))} are up next on the wall — "
+                             "challenge after that match.")
         cid = s.append("challenge_open", {"from": a, "to": b, "format_id": f.id,
                                           "accepted": True})
         return {"id": cid, "state": "accepted",
@@ -1524,8 +1558,9 @@ class App:
             if not (f and cup and f.kind == "open_play" and f.status == "running"
                     and f.mode() != "scramble" and s.cup_rule(cup.id, "challenges")):
                 continue
+            nxt = self._shown_next(fid)
             teams = [{"id": e, "name": s.entrant_name(e), "last": self._last_opponent(e, fid),
-                      "now": self._now_opponent(e, fid)}
+                      "now": self._now_opponent(e, fid), "next": e in nxt}
                      for e in f.entrant_ids if s.entrants.get(e) and s.entrants[e].active]
             active = []
             for c in s.active_challenges(fid):
@@ -1565,9 +1600,12 @@ class App:
                 # place, greyed, with why (busy / now / last)
                 busy = {x for c in s.active_challenges(f.id) for x in (c["from"], c["to"])}
                 now, last = self._now_opponent(e.id, f.id), self._last_opponent(e.id, f.id)
+                nxt = self._shown_next(f.id)
+                # up next themselves: no picker, a line saying why
+                item["next"] = e.id in nxt
                 item["teams"] = [{"eid": o, "name": s.entrant_name(o),
                                   "why": "busy" if o in busy else "now" if o == now
-                                  else "last" if o == last else ""}
+                                  else "last" if o == last else "next" if o in nxt else ""}
                                  for o in f.entrant_ids
                                  if o != e.id and s.entrants.get(o) and s.entrants[o].active]
             out.append(item)
@@ -2507,16 +2545,26 @@ class App:
         q = s.name_key(str(p.get("q") or ""))
         if len(q) < 2:
             return {"found": []}
+        # the start of any part of the name, surname too — what comes back
+        # is only ever the public short name, never the surname typed
         hit = lambda n: any(w.startswith(q) for w in [s.name_key(n)] + s.name_key(n).split())
+        regs = [r for r in (s.registrations[i] for i in s.registration_order if i in s.registrations)
+                # on the pre list, or lapsed, they check in too: onto the live list
+                if r.status in ("pending", "prewait", "lapsed")
+                and r.cup_id in s.cups and s.cup_rule(r.cup_id, "self_checkin")]
+        # whoever holds the poster code sees these, so they are called as on
+        # the wall: first names, and only as much of a surname as tells two
+        # of a first name apart — among everyone expected and everyone here
+        fulls = {s.name_key(n): n for r in regs for n in (r.name, r.partner_name) if n}
+        fulls.update({s.name_key(s.full_name(pl)): s.full_name(pl) for pl in s.players.values()})
+        short = s.shorten(fulls)
+        call = lambda n: short.get(s.name_key(n), s.split_name(n)[0])
         out = []
-        for r in (s.registrations[i] for i in s.registration_order if i in s.registrations):
+        for r in regs:
             cup = s.cups.get(r.cup_id)
-            # on the pre list, or lapsed, they check in too: onto the live list
-            if r.status not in ("pending", "prewait", "lapsed") \
-                    or not (cup and s.cup_rule(cup.id, "self_checkin")) \
-                    or not (hit(r.name) or (r.partner_name and hit(r.partner_name))):
+            if not (hit(r.name) or (r.partner_name and hit(r.partner_name))):
                 continue
-            out.append({"id": r.id, "name": r.name + (f" & {r.partner_name}" if r.partner_name else ""),
+            out.append({"id": r.id, "name": call(r.name) + (f" & {call(r.partner_name)}" if r.partner_name else ""),
                         "cup": cup.name if cup else "",
                         **({"listed": True} if r.status != "pending" else {})})
             if len(out) >= 8:
@@ -3902,8 +3950,13 @@ def phone_view(app, pid, code=""):
            # whether this phone can act, and whether tonight lets it at all:
            # with self_run and no venue, the page says to scan the poster
            "venue": venue, "self_run": bool(app.self_run_cups()),
+           # `expecting`: whether anybody signed up ahead is still to check
+           # in here — only yes or no, never who — so a phone on an evening
+           # nobody signed up for opens straight on the walk-in form
            "checkin": [{"id": c.id, "name": c.name, "entry": c.entry,
-                        "full": not s.cup_has_room(c)}
+                        "full": not s.cup_has_room(c),
+                        "expecting": any(r.status in ("pending", "prewait", "lapsed")
+                                         for r in s.regs_for_cup(c.id, status=None))}
                        for c in app.checkin_cups() if not app._checkin_closed(c)]
                       if venue else [],
            "me": None, "confirm": [], "reported": [], "no_show_after": play.NO_SHOW_AFTER,

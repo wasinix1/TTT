@@ -889,8 +889,12 @@ def test_self_checkin():
     check("Checked in themselves: Jana Berger · Cup" in [x["text"] for x in app.activity(10)],
           "and the desk can see who did it themselves")
 
+    found = ph(app, "find", {"q": "tob"}, code)["found"]
+    check([f["id"] for f in found] == [r2] and found[0]["name"] == "Tobias",
+          "typing the start of a name finds who is expected, called by first name")
     found = ph(app, "find", {"q": "wen"}, code)["found"]
-    check([f["id"] for f in found] == [r2], "typing the start of a name finds who is expected")
+    check([f["id"] for f in found] == [r2] and found[0]["name"] == "Tobias",
+          "a surname finds them too, and still shows only the first name")
     check(not ph(app, "find", {"q": "jan"}, code)["found"], "and not who is already in")
     check(refused(app, "find", {"q": "wen"}, ""), "and only with the code")
     check("registered" not in phone_view(app, None, code), "the list of who signed up is never sent whole")
@@ -2510,7 +2514,15 @@ def test_phones_check_in_and_come_and_go():
     reg = app.act("public", "register", {"cup_id": cup, "name": "Ben Ott", "kind": "single"})["registration_id"]
     app.act("admin", "set_phase", {"phase": "doors"})
     found = phone_in_hall(app, "", "find", {"q": "be"}, True)["found"]
-    check([r["name"] for r in found] == ["Ben Ott"], "an entry made ahead can be found")
+    check([r["name"] for r in found] == ["Ben"], "an entry made ahead can be found — by first name only")
+    check([r["name"] for r in phone_in_hall(app, "", "find", {"q": "ott"}, True)["found"]] == ["Ben"],
+          "found by surname, shown by first name")
+    app.act("admin", "set_phase", {"phase": "announced"})
+    app.act("public", "register", {"cup_id": cup, "name": "Ben Okafor", "kind": "single"})
+    app.act("admin", "set_phase", {"phase": "doors"})
+    found = phone_in_hall(app, "", "find", {"q": "be"}, True)["found"]
+    check(sorted(r["name"] for r in found) == ["Ben Ok.", "Ben Ot."],
+          "two of a first name get just enough of the surname to tell them apart")
     ben = phone_in_hall(app, "", "checkin", {"registration_id": reg}, True)
     check(s.registrations[reg].status == "confirmed", "and checking it in confirms it, as the door would")
     app.act("admin", "start_format", {"id": s.cups[cup].format_id})

@@ -1089,6 +1089,38 @@ class Store:
         """A player's name as given, surname and all."""
         return (pl.full or pl.name) if pl else ""
 
+    @classmethod
+    def shorten(cls, by_who):
+        """{key: full name} -> {key: what to call them in public}: the first
+        name, and when somebody else in `by_who` has the same first name,
+        just enough of the surname to tell them apart ("Max Mü."). The rule
+        of `labels`, for any set of names — the check-in search uses it for
+        entries nobody has checked in yet."""
+        groups = defaultdict(list)
+        for k, full in by_who.items():
+            groups[cls.name_key(cls.split_name(full)[0])].append(k)
+        label = {}
+        for ks in groups.values():
+            if len(ks) == 1:
+                label[ks[0]] = cls.split_name(by_who[ks[0]])[0]
+                continue
+            for k in ks:
+                first, rest = cls.split_name(by_who[k])
+                mine = cls.name_key(rest)
+                others = [cls.name_key(cls.split_name(by_who[o])[1]) for o in ks if o != k]
+                if not mine:
+                    label[k] = first            # the others carry the difference
+                    continue
+                # the fewest letters of the surname that nobody else's starts with
+                n = next((n for n in range(1, len(rest) + 1)
+                          if all(cls.name_key(rest[:n]) != o[:len(cls.name_key(rest[:n]))]
+                                 for o in others)), len(rest))
+                if " " in rest[:n].strip():
+                    # the difference is in a later word ("Scholz (2)"): all of it
+                    n = len(rest) if " " not in rest[n:] else rest.index(" ", n)
+                label[k] = f"{first} {rest[:n].strip()}" + ("." if n < len(rest) else "")
+        return label
+
     def labels(self):
         """What each player is called where everybody can see it: their
         first name — the surname stays with the desk and the console —
@@ -1103,29 +1135,7 @@ class Store:
             k = self.who(pid)
             if len(full) > len(by_who.get(k, "")):
                 by_who[k] = full
-        groups = defaultdict(list)
-        for k, full in by_who.items():
-            groups[self.name_key(self.split_name(full)[0])].append(k)
-        label = {}
-        for ks in groups.values():
-            if len(ks) == 1:
-                label[ks[0]] = self.split_name(by_who[ks[0]])[0]
-                continue
-            for k in ks:
-                first, rest = self.split_name(by_who[k])
-                mine = self.name_key(rest)
-                others = [self.name_key(self.split_name(by_who[o])[1]) for o in ks if o != k]
-                if not mine:
-                    label[k] = first            # the others carry the difference
-                    continue
-                # the fewest letters of the surname that nobody else's starts with
-                n = next((n for n in range(1, len(rest) + 1)
-                          if all(self.name_key(rest[:n]) != o[:len(self.name_key(rest[:n]))]
-                                 for o in others)), len(rest))
-                if " " in rest[:n].strip():
-                    # the difference is in a later word ("Scholz (2)"): all of it
-                    n = len(rest) if " " not in rest[n:] else rest.index(" ", n)
-                label[k] = f"{first} {rest[:n].strip()}" + ("." if n < len(rest) else "")
+        label = self.shorten(by_who)
         out = {pid: label[self.who(pid)] for pid in self.players}
         # two still the same (two people with one full name): the whole name
         seen = defaultdict(set)
@@ -1211,16 +1221,19 @@ class Store:
     def cup_taken(self, cup_id, plus_seeker=False):
         """How many places in a cup are spoken for: everyone in its pool and
         everyone still expected. Two people looking for a partner are one
-        team, so they share a place, and a lone one holds a whole place."""
+        team, so they share a place; a lone one holds none until they are
+        matched — somebody left on their own when their match drops out is
+        looking again, and frees the place the two of them had."""
         regs = self.regs_for_cup(cup_id)
         seekers = sum(r.kind == "seeking" for r in regs) + bool(plus_seeker)
         return (sum(1 for e in self.entrants.values()
                     if e.cup_id == cup_id and e.active)
-                + sum(r.kind != "seeking" for r in regs) + (seekers + 1) // 2)
+                + sum(r.kind != "seeking" for r in regs) + seekers // 2)
 
     def cup_has_room(self, cup, seeking=False):
-        """Whether one more entry fits. Somebody looking for a partner fits
-        beside a lone one even when the count is at the limit."""
+        """Whether one more entry fits. Somebody looking for a partner takes
+        no place on their own, so they always fit — unless they make a team
+        with a lone one already looking, and that team needs a place."""
         if not cup.max_entrants:
             return True
         if seeking:

@@ -387,7 +387,7 @@ function renderMe(box) {
     cancelled: 'Du hast dich abgemeldet.',
     dropped: 'Diese Anmeldung steht nicht mehr auf der Liste. Frag gern vor Ort nach.',
     duplicate: 'Ihr wart doppelt angemeldet — die andere Anmeldung gilt.',
-    prewait: `Ihr steht auf der Warteliste (Platz ${me.place || '?'}). Kommt trotzdem vorbei — wer da ist, rückt nach.`,
+    prewait: `Ihr steht auf der Warteliste (Platz ${me.place || '?'}). Kommt trotzdem vorbei. Es werden im Laufe des Abends immer wieder Plätze frei.`,
     waitlist: `Ihr steht vor Ort auf der Warteliste (Platz ${me.place || '?'}). Wir rufen euch, sobald ein Platz frei wird.`,
     lapsed: 'Ihr wart bis zum Beginn nicht eingecheckt, deshalb ist der Platz weitergegangen. Meldet euch vor Ort — ihr kommt auf die Warteliste.',
   }[me.status] || '';

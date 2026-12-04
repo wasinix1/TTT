@@ -270,16 +270,17 @@ def test_seekers_on_the_list():
     cup = doubles_night(app, limit=1)
     pair_in(app, cup, "Anna Alt", "Ben Berg")
     k1 = hall(app, "", "checkin", {"cup_id": cup, "kind": "seeking", "name": "Cem Cat"})
-    check(k1["checkin"]["waitlist"] == 1, "a lone seeker waits first on the list")
+    check(not k1["checkin"].get("waitlist") and statuses(app, cup)["Cem Cat"] == "pending",
+          "a lone seeker takes no place: looking for a partner, not on the list")
+    check(s.cup_taken(cup) == 1, "and the cup counts only the team in it")
     p2 = hall(app, "", "checkin", {"cup_id": cup, "kind": "pair", "name": "Eva Ernst", "partner_name": "Finn Fuchs"})
-    check(p2["checkin"]["waitlist"] == 2, "a pair waits behind")
+    check(p2["checkin"]["waitlist"] == 1, "a pair waits for a place")
     app.act("admin", "update_cup", {"id": cup, "max_entrants": 2})
     st = statuses(app, cup)
-    check(st["Eva Ernst"] == "confirmed" and st["Cem Cat"] == "waitlist",
-          "one place: the pair moves up, the lone seeker can't play alone")
-    check(app.wait_place(s.registrations[w_reg(app, "Cem Cat")]) == 1, "and keeps first place")
+    check(st["Eva Ernst"] == "confirmed" and st["Cem Cat"] == "pending",
+          "one place: the pair moves up, the lone seeker is still looking")
     k2 = hall(app, "", "checkin", {"cup_id": cup, "kind": "seeking", "name": "Dana Dorn"})
-    check(k2["checkin"]["waitlist"] == 2, "a second seeker joins the list")
+    check(k2["checkin"]["waitlist"] == 1, "a second seeker would make a team, which needs a place: the list")
     app.act("admin", "update_cup", {"id": cup, "max_entrants": 3})
     st = statuses(app, cup)
     check(st["Cem Cat"] == "confirmed" and st["Dana Dorn"] == "confirmed",
@@ -667,8 +668,9 @@ def test_challenge_silence_and_settings():
     print("\n[2: silence is a no; a friendly night accepts by itself; the switch is the cup's]")
     app, d = fresh()
     s = app.store
-    cup, teams = challenge_night(app, n=4)
-    (ka, a), (kb, b) = teams[2], teams[3]
+    cup, teams = challenge_night(app, n=6)
+    # two on the table, two shown next (a promise), these two free
+    (ka, a), (kb, b) = teams[4], teams[5]
     hall(app, ka, "challenge", {"to": b})
     cid = max(s.challenges)
     t0 = s.challenges[cid]["ts"]
@@ -708,13 +710,18 @@ def test_challenge_at_the_referee():
     print("\n[2: Fordern at the referee's table, for teams who would rather not use their phones]")
     app, d = fresh()
     s = app.store
-    cup, teams = challenge_night(app)
+    cup, teams = challenge_night(app, n=8)
     key = {e: k for k, e in teams}
     ids = [e for _, e in teams]
     m = on_table(app)
-    a, b, c, x = [e for e in ids if e not in (m.entrant_a, m.entrant_b)]
+    nxt = app._shown_next(m.format_id)
+    # not the two shown next on the wall: theirs is a promise
+    a, b, c, x = [e for e in ids if e not in (m.entrant_a, m.entrant_b) and e not in nxt]
     st = app.state("referee")["challenges"]
-    check(st and len(st[0]["teams"]) == 6, "the referee's screen lists the draw's teams to pick from")
+    check(st and len(st[0]["teams"]) == 8, "the referee's screen lists the draw's teams to pick from")
+    check({t["id"] for t in st[0]["teams"] if t["next"]} == nxt, "and marks the two up next on the wall")
+    check(raises(lambda: app.act("referee", "ref_challenge", {"from": a, "to": next(iter(nxt))})),
+          "the referee does not challenge them away either")
     check(not app.state("public")["challenges"], "the public view does not")
     check(raises(lambda: app.act("public", "ref_challenge", {"from": a, "to": b}), PermissionError),
           "and cannot set one up")
@@ -761,8 +768,9 @@ def test_not_the_team_on_the_table_with_you():
     check(raises(lambda: app.act("referee", "ref_challenge", {"from": a, "to": b})), "at the referee too")
     st = {t["id"]: t for t in app.state("referee")["challenges"][0]["teams"]}
     check(st[a]["now"] == b and st[b]["now"] == a, "the referee's grid knows who is playing whom")
-    other = next(e for _, e in teams if e not in (a, b))
-    hall(app, key[other], "challenge", {"to": next(e for _, e in teams if e not in (a, b, other))})
+    free = [e for _, e in teams if e not in (a, b) and e not in app._shown_next(m.format_id)]
+    other = free[0]
+    hall(app, key[other], "challenge", {"to": free[1]})
     v = hall(app, key[a], "", post=False)["challenges"][0]
     check({t["why"] for t in v["teams"] if t["eid"] == other} == {"busy"}, "a team with a challenge running shows as busy")
     finish(app, m)
@@ -782,7 +790,9 @@ def test_a_challenge_has_its_place():
     line = lambda: [r for r in _b.cup_board(s, cup, app)["up"]]
     up = line()
     order = [e for r in up for e in r["entrants"]]
-    first, last = order[0], order[-1]
+    # the front of the line not already shown next (that pairing is a promise)
+    first = next(e for e in order if e not in app._shown_next(m.format_id))
+    last = order[-1]
     hall(app, key[first], "challenge", {"to": last})
     up = line()
     row = next(r for r in up if r.get("challenge"))
@@ -807,7 +817,8 @@ def test_a_challenge_has_its_place():
     cup, teams = challenge_night(app, n=6, auto=True, tables=1)
     key = {e: k for k, e in teams}
     m = on_table(app)
-    free = [e for _, e in teams if e not in (m.entrant_a, m.entrant_b)]
+    free = [e for _, e in teams if e not in (m.entrant_a, m.entrant_b)
+            and e not in app._shown_next(m.format_id)]
     hall(app, key[free[0]], "challenge", {"to": m.entrant_a})
     row = next(r for r in line() if r.get("challenge"))
     check(row.get("after") and row["entrants"] == [free[0]] and row["blocked"],
@@ -816,6 +827,29 @@ def test_a_challenge_has_its_place():
     check(not any(r.get("challenge") for r in line()), "one side on a break: nobody is held for them")
     shutil.rmtree(d)
 
+    # a pairing shown next on the wall and the phones is a promise: neither
+    # side is challenged away from it, nor challenges anybody, until played
+    app, d = fresh()
+    s = app.store
+    cup, teams = challenge_night(app, n=5, auto=False, tables=1)
+    key = {e: k for k, e in teams}
+    nxt = line()[0]
+    check(nxt["kind"] == "pairing" and len(nxt["entrants"]) == 2, "a pairing is shown next")
+    mine, theirs = nxt["entrants"]
+    other = next(e for _, e in teams if e not in nxt["entrants"]
+                 and e not in (on_table(app).entrant_a, on_table(app).entrant_b))
+    v = hall(app, key[other], "", post=False)["challenges"][0]
+    check(theirs not in {x["eid"] for x in v["targets"]}
+          and {x["eid"]: x["why"] for x in v["teams"]}[theirs] == "next",
+          "the phone does not offer a team that is up next, and says why")
+    check(raises(lambda: hall(app, key[other], "challenge", {"to": theirs})), "and the server refuses it")
+    mv = hall(app, key[mine], "", post=False)["challenges"][0]
+    check(mv["next"] and not mv["targets"], "the team up next cannot challenge anybody meanwhile")
+    check(raises(lambda: hall(app, key[mine], "challenge", {"to": other})), "on the server either")
+    finish(app, on_table(app))
+    mm = on_table(app)
+    check({mm.entrant_a, mm.entrant_b} == {mine, theirs}, "the pairing shown is the one played")
+    shutil.rmtree(d)
 
 def test_challenges_do_not_starve():
     print("\n[2: with challenges flying, everybody still plays]")
@@ -858,8 +892,9 @@ def test_challenge_calls():
     s = app.store
     got = []
     app.push = Push(app, d, sender=lambda sub, payload, *a, **kw: got.append(payload) or 201)
-    cup, teams = challenge_night(app, n=4)
-    (ka, a), (kb, b) = teams[2], teams[3]
+    cup, teams = challenge_night(app, n=6)
+    # two on the table, two shown next (a promise), these two free
+    (ka, a), (kb, b) = teams[4], teams[5]
     hall(app, kb, "push_subscribe", {"sub": _sub(), "lang": "de"})
     hall(app, ka, "challenge", {"to": b})
     cid = max(s.challenges)

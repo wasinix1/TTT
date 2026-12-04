@@ -223,15 +223,44 @@ function openDesk() {
   box.innerHTML = `<iframe id="desk-frame" title="Registration desk" src="${esc(src)}"></iframe>`;
 }
 
+/* Who is still expected at the door, counted the way the desk's cup tiles
+   count: an entry sent twice is one, two people matched as partners are one
+   team. With only doubles cups that is teams, and somebody still looking
+   for a partner is not one yet; once singles are in the evening too, teams
+   and people would not add up, so it is people. */
+function expectedAtDoor() {
+  const pend = (S.registrations || []).filter(r => r.status === 'pending');
+  const byId = new Map(pend.map(r => [r.id, r]));
+  const doubles = (S.cups || []).length && S.cups.every(c => c.entry === 'pair');
+  const seen = new Set(), keys = new Set();
+  let n = 0;
+  for (const r of pend) {
+    if (seen.has(r.id)) continue;
+    seen.add(r.id);
+    const mate = r.matched_with && byId.get(r.matched_with);
+    if (mate) { seen.add(mate.id); n += doubles ? 1 : 2; continue; }
+    const names = [r.name, r.partner_name].filter(Boolean);
+    // somebody still looking for a partner is a person, not yet a team
+    if (r.kind === 'seeking' && doubles) continue;
+    if (!r.distinct && r.kind !== 'seeking') {
+      const k = r.cup_id + '|' + names.map(nameKey).sort().join('|');
+      if (keys.has(k)) continue;
+      keys.add(k);
+    }
+    n += doubles ? 1 : names.length;
+  }
+  return { n, what: doubles ? (n === 1 ? 'team' : 'teams') : (n === 1 ? 'person' : 'people') };
+}
+
 function renderModes() {
   const nav = $('modes');
   nav.hidden = !isAdmin();
   if (nav.hidden) return;
-  const waiting = (S.registrations || []).filter(r => r.status === 'pending').length;
+  const exp = expectedAtDoor(), waiting = exp.n;
   const unread = tgOn() ? S.telegram.unread : 0;
   nav.innerHTML = [['live', 'Live'], ['door', 'Door'], ['setup', 'Setup']].map(([k, l]) =>
     `<button type="button" data-mode="${k}" class="${mode === k ? 'on' : ''}" aria-pressed="${mode === k}">${l}${
-      k === 'door' && waiting ? ` <span class="count" title="${waiting} still expected">${waiting}</span>` : ''}${
+      k === 'door' && waiting ? ` <span class="count" title="${waiting} ${exp.what} still expected">${waiting}</span>` : ''}${
       k === 'setup' && unread ? ` <span class="count" title="${unread} unread on Telegram">${unread}</span>` : ''}</button>`).join('');
 }
 
@@ -937,6 +966,7 @@ function drawChalM() {
   const other = A || B;
   // why a team cannot be picked now, or '' if it can
   const why = t => busy.has(t.id) ? 'has a challenge'
+    : t.next ? 'up next on the wall'
     : other && t.id !== other.id && (other.now === t.id || t.now === other.id) ? 'playing them now'
     : other && t.id !== other.id && (other.last === t.id || t.last === other.id) ? 'just played them' : '';
   const slot = (t, k, lbl) => `<button class="slot${t ? ' on' : ''}${!t && (k === 'a' ? !A : A && !B) ? ' next' : ''}" data-act="chal-slot" data-k="${k}">
@@ -1450,7 +1480,7 @@ function renderSheet() {
   if (!sheetTabSet) { sheetTab = defaultTab(); sheetTabSet = true; }
   // never rebuild the sheet out from under a half-typed field
   if (dirtyFocus()) return;
-  const waiting = (S.registrations || []).filter(r => r.status === 'pending').length;
+  const waiting = expectedAtDoor().n;
   const unread = tgOn() ? S.telegram.unread : 0;
   if (sheetTab === 'chat' && !tgOn()) sheetTab = 'links';
   $('tabs').innerHTML = sheetTabs().map(([k, l]) =>
