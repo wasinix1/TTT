@@ -701,6 +701,14 @@ class Store:
             else:
                 self.front.add(eid)
 
+    def _ev_queue_passes(self, p, seq):
+        """Set where somebody stands in an open-play line outright: To front
+        on the console raises it above everyone waiting, Undo writes back
+        the number they had."""
+        for q in self.queue:
+            if q.entrant_id == p["entrant_id"]:
+                q.passes = int(p["passes"])
+
     def _ev_queue_leave(self, p, seq):
         self.queue = [q for q in self.queue if q.entrant_id != p["entrant_id"]]
         if p.get("opt_out"):

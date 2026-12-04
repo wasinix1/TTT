@@ -1449,6 +1449,81 @@ def test_seat_now_moves_to_the_front():
     shutil.rmtree(d)
 
 
+def test_drag_reorders_the_line():
+    print("\n[Dragging on Up next puts a match where it was dropped, and Undo puts it back]")
+    app, d = fresh()
+    solo_field(app, 6)
+    f = app.act("admin", "add_format", {"kind": "groups", "name": "Solo",
+        "config": {"n_groups": 1, "then_ko": False},
+        "entrant_ids": entrant_ids(app)})["format_id"]
+    app.act("admin", "start_format", {"id": f})
+    s = app.store
+    line = lambda: [r["id"] for b in app.state("admin")["board"] for r in b["up"]]
+    before = line()
+    check(len(before) >= 4, "a line long enough to rearrange")
+    # the third one up to second: nobody free, so nothing is seated by it
+    mv = before[2]
+    out = app.act("admin", "queue_move", {"match_id": mv, "before": before[1]})
+    want = [before[0], mv, before[1]] + before[3:]
+    check(line() == want, "it lands exactly where it was dropped")
+    check(all(r.get("deferred", 0) <= 0 for b in app.state("admin")["board"] for r in b["up"]),
+          "nothing is marked put back by it")
+    seq = s.seq
+    app.act("admin", "queue_move", {"match_id": mv, "before": before[1]})
+    check(s.seq == seq, "dropping it where it already is writes nothing")
+    app.act("admin", "queue_move", {"match_id": before[0]})
+    check(line() == want[1:] + [before[0]], "no target sends it to the end")
+    app.act("admin", "queue_move", {"match_id": before[0], "before": want[1]})
+    app.act("admin", "queue_move", {"match_id": mv, "restore": out["was"]})
+    check(line() == before, "Undo puts the line back exactly as it was")
+    try:
+        app.act("referee", "queue_move", {"match_id": before[0], "before": before[2]})
+        check(False, "a referee cannot reorder the line")
+    except PermissionError:
+        check(True, "a referee cannot reorder the line")
+    drain(app)
+    check(all(m.status == "done" for m in s.matches.values() if m.format_id == f),
+          "and every match still gets played")
+    shutil.rmtree(d)
+
+
+def test_to_front_in_open_play():
+    print("\n[To front puts somebody waiting in open play ahead of everyone, and Undo puts them back]")
+    app, d = fresh()
+    ents = [add_pair(app, f"A{i}", 5, f"B{i}", 5, f"Pair {i}") for i in range(10)]
+    fid = app.act("admin", "add_format", {"kind": "open_play", "name": "Open",
+        "config": {"mode": "pairs", "scoring": {"best_of": 3, "points_to": 11}}})["format_id"]
+    app.act("admin", "start_format", {"id": fid})
+    for e in ents:
+        app.act("admin", "join_queue", {"entrant_id": e, "format_id": fid})
+    s = app.store
+    waiting = lambda: [r["id"] for b in app.state("admin")["board"] for r in b["up"] if r["kind"] == "waiting"]
+    nxt = lambda: [r["entrants"] for b in app.state("admin")["board"] for r in b["up"] if r["kind"] == "pairing"]
+    before = waiting()
+    check(len(before) >= 2, "people waiting behind the next pairing")
+    last = before[-1]
+    out = app.act("admin", "queue_to_front", {"entrant_id": last})
+    check(not out.get("table"), "every table busy, so nobody is seated by it")
+    check(any(last in p for p in nxt()), "the next match is made around them")
+    other = waiting()[-1]
+    app.act("admin", "queue_to_front", {"entrant_id": other})
+    check(any(other in p for p in nxt()), "a second To front goes ahead of the first")
+    app.act("admin", "queue_to_front", {"entrant_id": other, "restore": 0})
+    app.act("admin", "queue_to_front", {"entrant_id": last, "restore": out["was"]})
+    check(waiting() == before, "Undo puts the line back as it was")
+    try:
+        app.act("referee", "queue_to_front", {"entrant_id": last})
+        check(False, "a referee cannot reorder the line")
+    except PermissionError:
+        check(True, "a referee cannot reorder the line")
+    # a table frees: whoever was sent to the front is on it
+    app.act("admin", "queue_to_front", {"entrant_id": last})
+    play_one(app, sorted(s.tables)[0])
+    check(any(m.status == "live" and last in (m.entrant_a, m.entrant_b) for m in s.matches.values()),
+          "and the next free table goes to them")
+    shutil.rmtree(d)
+
+
 def test_undo_unwinds_a_bracket():
     print("\n[undoing a result takes back what it decided]")
     app, d = fresh()
@@ -4264,6 +4339,8 @@ if __name__ == "__main__":
     test_put_back_frees_the_table()
     test_put_back_comes_round_again()
     test_seat_now_moves_to_the_front()
+    test_drag_reorders_the_line()
+    test_to_front_in_open_play()
     test_undo_unwinds_a_bracket()
     test_correcting_a_result_in_place()
     test_housekeeping()

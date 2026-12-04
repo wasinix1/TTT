@@ -843,6 +843,8 @@ function upTail(r) {
       ? `<button class="link" data-act="seat" data-m="${r.id}">Seat now</button>` : '',
     r.kind === 'fixture' && isAdmin()
       ? `<button class="link" data-act="put-back" data-m="${r.id}">Put back</button>` : '',
+    r.kind === 'waiting' && isAdmin()
+      ? `<button class="link" data-act="to-front" data-e="${r.id}" data-n="${esc(nice(r.a))}">To front</button>` : '',
     r.kind === 'waiting' && canScore()
       ? `<button class="link" data-act="rest" data-e="${r.id}" data-n="${esc(nice(r.a))}">Sit out</button>` : '',
     r.kind === 'fixture' && canScore()
@@ -857,8 +859,13 @@ function upTail(r) {
       ${acts ? `<span class="ac">${acts}</span>` : ''}
     </span>`;
 }
+/* A fixture the admin may drag to another place in its draw's line. */
+const dragAttrs = r => r.kind === 'fixture' && r.format_id && isAdmin()
+  ? ` data-drag="${r.id}" data-line="${esc(r.format_id)}"` : '';
+const GRIP = '<span class="grip" aria-hidden="true"></span>';
 function boardRow(r) {
-  return `<div class="r hoverable ${r.on_deck ? 'ondeck' : ''}">
+  const d = dragAttrs(r);
+  return `<div class="r hoverable ${r.on_deck ? 'ondeck' : ''}"${d}>${d ? GRIP : ''}
     <span class="i">${String(r.position).padStart(2, '0')}</span>
     <span class="nm">${esc(nice(r.a))}${r.b ? `<span class="v">vs ${esc(nice(r.b))}</span>` : '<span class="v">waiting for a match</span>'}</span>
     ${upTail(r)}
@@ -1062,6 +1069,8 @@ function pickChal(id) {
    switches the view to that cup. Results run underneath, across all cups. */
 
 function renderBelow() {
+  // a tile in the admin's hand: redrawing now would yank it away
+  if ((qd && qd.on) || qdHold) { qdDirty = true; return; }
   const many = S.cups.length > 1 && !selectedCup;
   document.querySelector('.cols').classList.toggle('bycup-mode', many);
   if (!many) {
@@ -1072,6 +1081,161 @@ function renderBelow() {
   ['board', 'standings', 'brackets'].forEach(id => { $(id).innerHTML = ''; });
   $('bycup').innerHTML = `<div class="bycup" style="--n:${S.cups.length}">${S.cups.map(cupColumn).join('')}</div>`;
 }
+
+/* -- drag to rearrange Up next --------------------------------------------
+
+   The admin, with a mouse, can pick up a waiting fixture and drop it
+   somewhere else in its own draw's line. It is meant to feel heavy enough
+   that a slip of the hand does nothing:
+
+   - a press is not a drag until it has travelled a few pixels;
+   - a neighbour only gives way once the tile is well past its middle, and
+     only takes its place back once the tile has come well back again, so
+     hovering on a boundary never flickers;
+   - the tile pulls against the ends of its line rather than leaving it;
+   - wandering off the list sideways fades the tile, and letting go there,
+     or pressing Escape, sends it home with nothing changed.
+
+   Everyone else slides out of the way, the tile settles into its slot, and
+   then the server is told — with Undo on the toast. */
+let qd = null, qdHold = false, qdDirty = false;
+const QD_START = 7;          // px a press travels before it becomes a drag
+const QD_GIVE = 0.3;         // a neighbour moves once the tile is this close to its middle (rows)…
+const QD_TAKE = 0.7;         // …and moves back only once it is this far again
+const QD_OFF = 72;           // px off the list, sideways, that turns the drop into a cancel
+const fineMouse = () => matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+document.addEventListener('pointerdown', e => {
+  if (qd || e.button !== 0 || e.pointerType === 'touch' || !fineMouse() || !isAdmin()) return;
+  const row = e.target.closest('#live .list .r[data-drag]');
+  if (!row || e.target.closest('button, a, input, select, label, textarea')) return;
+  const sibs = [...row.parentElement.children].filter(x => x.dataset.line === row.dataset.line);
+  if (sibs.length < 2) return;
+  e.preventDefault();        // no text selection while the hand moves
+  qd = { row, sibs, id: row.dataset.drag, line: row.dataset.line, x0: e.clientX, y0: e.clientY, pid: e.pointerId, on: false };
+});
+
+function qdBegin() {
+  const { row, sibs } = qd;
+  qd.box = row.parentElement.getBoundingClientRect();
+  qd.items = sibs.map(el => {
+    const b = el.getBoundingClientRect();
+    return { el, id: el.dataset.drag, top: b.top, h: b.height, mid: b.top + b.height / 2, moved: false };
+  });
+  qd.me = qd.items.find(x => x.el === row);
+  qd.items.forEach(x => { x.down = x.mid > qd.me.mid; });
+  const first = qd.items[0], last = qd.items[qd.items.length - 1];
+  qd.minDy = first.top - qd.me.top;
+  qd.maxDy = (last.top + last.h) - (qd.me.top + qd.me.h);
+  qd.on = true;
+  document.body.classList.add('qdragging');
+  sibs.forEach(el => el.classList.add(el === row ? 'dragging' : 'qd-sib'));
+  // catch up with the hand over the first few pixels instead of jumping
+  row.classList.add('qd-catch');
+  setTimeout(() => row.classList.remove('qd-catch'), 140);
+}
+
+document.addEventListener('pointermove', e => {
+  if (!qd || e.pointerId !== qd.pid || qd.settling) return;
+  let dy = e.clientY - qd.y0;
+  if (!qd.on) {
+    if (Math.hypot(e.clientX - qd.x0, dy) < QD_START) return;
+    qdBegin();
+  }
+  // past the ends of the line the tile drags against a rubber band
+  const band = over => 4 * Math.sqrt(over);
+  if (dy < qd.minDy) dy = qd.minDy - band(qd.minDy - dy);
+  if (dy > qd.maxDy) dy = qd.maxDy + band(dy - qd.maxDy);
+  qd.dy = dy;
+  qd.row.style.translate = `0 ${dy}px`;
+  const off = e.clientX < qd.box.left - QD_OFF || e.clientX > qd.box.right + QD_OFF;
+  qd.off = off;
+  qd.row.classList.toggle('off', off);
+  const c = qd.me.mid + dy;
+  for (const x of qd.items) {
+    if (x === qd.me) continue;
+    if (off) x.moved = false;
+    else if (x.down) {
+      if (!x.moved && c > x.mid - QD_GIVE * x.h) x.moved = true;
+      else if (x.moved && c < x.mid - QD_TAKE * x.h) x.moved = false;
+    } else {
+      if (!x.moved && c < x.mid + QD_GIVE * x.h) x.moved = true;
+      else if (x.moved && c > x.mid + QD_TAKE * x.h) x.moved = false;
+    }
+    x.el.style.translate = x.moved ? `0 ${x.down ? -qd.me.h : qd.me.h}px` : '';
+  }
+});
+
+function qdEnd(commit) {
+  if (!qd) return;
+  const d = qd;
+  if (!d.on) { qd = null; return; }
+  d.settling = true;
+  // swallow the click the release would otherwise fire on the row
+  const eat = ev => { ev.stopPropagation(); ev.preventDefault(); };
+  document.addEventListener('click', eat, true);
+  setTimeout(() => document.removeEventListener('click', eat, true), 0);
+
+  const others = d.items.filter(x => x !== d.me);
+  if (!commit || d.off) others.forEach(x => { x.moved = false; x.el.style.translate = ''; });
+  const downs = others.filter(x => x.moved && x.down), ups = others.filter(x => x.moved && !x.down);
+  const to = downs.reduce((a, x) => a + x.h, 0) - ups.reduce((a, x) => a + x.h, 0);
+  d.row.classList.add('settling');
+  d.row.classList.remove('off');
+  d.row.style.translate = `0 ${to}px`;
+  setTimeout(() => qdLand(d, downs.length - ups.length), 230);
+}
+
+async function qdLand(d, shift) {
+  const from = d.items.indexOf(d.me);
+  const order = d.items.filter(x => x !== d.me);
+  order.splice(from + shift, 0, d.me);
+  // put the rows where they now stand, numbers and all, and drop every offset
+  // in the same frame so nothing visibly moves
+  const nums = d.items.map(x => x.el.querySelector('.i') && x.el.querySelector('.i').textContent);
+  const parent = d.row.parentElement, anchor = d.items[d.items.length - 1].el.nextSibling;
+  parent.classList.add('qd-snap');
+  order.forEach((x, i) => {
+    parent.insertBefore(x.el, anchor);
+    const n = x.el.querySelector('.i'); if (n && nums[i] != null) n.textContent = nums[i];
+    x.el.style.translate = '';
+    x.el.classList.remove('dragging', 'qd-sib', 'settling', 'off');
+  });
+  parent.offsetHeight;                    // commit the snap before transitions return
+  parent.classList.remove('qd-snap');
+  document.body.classList.remove('qdragging');
+  qd = null;
+  if (!shift) { if (qdDirty) { qdDirty = false; renderBelow(); } return; }
+
+  // where it goes in the whole line, hidden rows included: just before the
+  // tile that now follows it, or else just after the one now in front of it
+  const blk = (S.board || []).find(b => (b.up || []).some(r => r.id === d.id));
+  const rows = blk ? blk.up : [];
+  const line = rows.filter(r => r.kind === 'fixture' && r.format_id === d.line && r.id !== d.id).map(r => r.id);
+  const at = from + shift;
+  let before = order[at + 1] ? order[at + 1].id : null;
+  if (!before && at > 0) before = line[line.indexOf(order[at - 1].id) + 1] || null;
+  const me = rows.find(r => r.id === d.id) || {};
+
+  qdHold = true;
+  let out = null;
+  try { out = await api('queue_move', before ? { match_id: d.id, before } : { match_id: d.id }); }
+  finally { qdHold = false; qdDirty = false; renderBelow(); }
+  if (!out) return;
+  if (out.table) return toast(`Seated on table ${out.table}`, `${nm(me.a)} vs ${nm(me.b)} are on`);
+  const pos = ((S.board || []).flatMap(b => b.up || []).find(r => r.id === d.id) || {}).position;
+  toast(shift < 0 ? 'Moved up' : 'Moved down',
+    `${nm(me.a)} vs ${nm(me.b)}` + (pos ? ` · now ${pos}${ordSuffix(pos)} in line` : ''),
+    () => api('queue_move', { match_id: d.id, restore: out.was }));
+}
+const ordSuffix = n => (n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
+
+document.addEventListener('pointerup', e => { if (qd && e.pointerId === qd.pid) qdEnd(true); });
+document.addEventListener('pointercancel', e => { if (qd && e.pointerId === qd.pid) qdEnd(false); });
+addEventListener('blur', () => qdEnd(false));
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && qd && qd.on && !qd.settling) { e.stopPropagation(); qdEnd(false); }
+}, true);
 
 /* For the referee everything below the tables is a folded row, opened on
    demand — the phone page's fold (title, a short note, +). The sections'
@@ -1137,7 +1301,7 @@ function cupColumn(c) {
     <header class="ch"><b>${esc(c.name)}</b><button class="link" data-cup="${c.id}">Open →</button></header>
     <div class="blk">
       <div class="bh"><span class="bt">Up next</span>${rest > 0 ? `<button class="link" data-cup="${c.id}">+ ${rest} more</button>` : ''}</div>
-      <div class="list slots3">${rows.map(r => `<div class="r hoverable${r.on_deck ? ' ondeck' : ''}">
+      <div class="list slots3">${rows.map(r => `<div class="r hoverable${r.on_deck ? ' ondeck' : ''}"${dragAttrs(r)}>${dragAttrs(r) ? GRIP : ''}
           <span class="i">${String(r.position).padStart(2, '0')}</span>
           <span class="nm">${esc(nice(r.a))}<span class="v">${r.b ? 'vs ' + esc(nice(r.b)) : 'waiting for a match'}</span></span>
           ${upTail(r)}</div>`).join('') || `<p class="blank">${f && f.complete ? 'All played.' : 'Nothing queued.'}</p>`}</div>
@@ -4002,6 +4166,14 @@ document.addEventListener('click', async e => {
     if (out.table) return toast(`Seated on table ${out.table}`, `${nm(row.a)} vs ${nm(row.b)} are on`);
     return toast('Moved to the front', 'The next free table goes to them',
       () => api('queue_front', { match_id: mid, restore: out.was }));
+  }
+  if (a === 'to-front') {
+    const eid = b.dataset.e, who = b.dataset.n;
+    const out = await api('queue_to_front', { entrant_id: eid });
+    if (!out) return;
+    if (out.table) return toast(`${who} on table ${out.table}`, 'A table was free, so they went straight on');
+    return toast(`${who} to the front`, 'The next match in this queue is made around them',
+      () => api('queue_to_front', { entrant_id: eid, restore: out.was }));
   }
   if (a === 'toast-undo') {
     const f = toastUndo; toastUndo = null; $('toast').hidden = true;

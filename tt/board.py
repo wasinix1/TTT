@@ -129,7 +129,7 @@ def cup_board(store, cup_id, app):
             continue
         for m in f.pending_fixtures(store):
             rows.append({
-                "kind": "fixture", "id": m.id, "format_name": f.name,
+                "kind": "fixture", "id": m.id, "format_id": f.id, "format_name": f.name,
                 "entrants": [m.entrant_a, m.entrant_b],
                 "a": app.side_name(m, "a"), "b": app.side_name(m, "b"),
                 "label": m.label, "scoring": m.scoring.to_dict(),

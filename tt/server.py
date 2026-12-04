@@ -1878,6 +1878,75 @@ class App:
         dispatch.tick(s)
         return {"was": was, "table": m.table if m.status == "live" else None}
 
+    def op_queue_move(self, p):
+        """Drag and drop on Up next: put a waiting fixture just before
+        another one in its draw's line, or at the end of it (`before` left
+        out). The line is written back as the same counter Seat now and Put
+        back use, numbered below zero so nothing reads as put back, and only
+        the matches whose number actually changes get an event.
+
+        Undo is the same op with `restore`, the map of numbers the first
+        answer hands back as `was`."""
+        s = self.store
+        if "restore" in p:
+            for mid, d in (p["restore"] or {}).items():
+                m = s.matches.get(mid)
+                if m and m.status == "pending":
+                    s.append("match_order", {"match_id": mid, "deferred": int(d)})
+            dispatch.tick(s)
+            return {}
+        m = s.matches[p["match_id"]]
+        if m.status != "pending":
+            raise ValueError("that match is not waiting any more")
+        f = s.formats.get(m.format_id)
+        if not f:
+            raise ValueError("that match belongs to no draw")
+        line = [x for x in f.pending_fixtures(s) if x.id != m.id]
+        before = p.get("before")
+        if before:
+            at = next((i for i, x in enumerate(line) if x.id == before), None)
+            if at is None:
+                raise ValueError("those two are not waiting in the same line")
+        else:
+            at = len(line)
+        line.insert(at, m)
+        was = {}
+        for i, x in enumerate(line):
+            d = i - len(line)
+            old = int(x.meta.get("deferred", 0))
+            if old != d:
+                was[x.id] = old
+                s.append("match_order", {"match_id": x.id, "deferred": d})
+        dispatch.tick(s)
+        return {"was": was, "table": m.table if m.status == "live" else None}
+
+    def op_queue_to_front(self, p):
+        """To front: somebody waiting in open play goes ahead of everyone
+        else in their line, the way a team taken off a table does — so the
+        next match made there is built around them. If a table is free that
+        is this instant: the dispatcher runs straight after.
+
+        Undo is the same op with `restore`, the number they had (the first
+        answer hands it back as `was`)."""
+        s = self.store
+        eid = p["entrant_id"]
+        q = next((x for x in s.queue if x.entrant_id == eid), None)
+        if not q:
+            raise ValueError("they are not waiting any more")
+        if "restore" in p:
+            s.append("queue_passes", {"entrant_id": eid, "passes": int(p["restore"])})
+            dispatch.tick(s)
+            return {}
+        was = q.passes
+        others = [x.passes for x in s.queue if x.format_id == q.format_id and x.entrant_id != eid]
+        top = max(others + [s.FRONT - 1]) + 1
+        if q.passes < top:
+            s.append("queue_passes", {"entrant_id": eid, "passes": top})
+        dispatch.tick(s)
+        seated = next((m for m in s.matches.values() if m.status == "live"
+                       and m.format_id == q.format_id and eid in (m.entrant_a, m.entrant_b, *(m.meta.get("queued") or []))), None)
+        return {"was": was, "table": seated.table if seated else None}
+
     def op_reopen_match(self, p):
         """Undo a result. The match becomes unplayed again and anything it
         decided in later rounds is taken back with it."""
@@ -3467,7 +3536,7 @@ OP_LEVEL = {
     "reset_format": 2, "swiss_cut_ko": 2, "open_cut_ko": 2, "set_resting": 1, "withdraw": 2,
     "add_cup": 2, "update_cup": 2, "remove_cup": 2, "merge_cups": 2,
     "join_queue": 1, "leave_queue": 1,
-    "report": 1, "void_match": 1, "reopen_match": 1, "put_back": 2, "assign": 2, "queue_front": 2,
+    "report": 1, "void_match": 1, "reopen_match": 1, "put_back": 2, "assign": 2, "queue_front": 2, "queue_move": 2, "queue_to_front": 2,
     "manual_match": 2, "manual_result": 1, "event_meta": 2, "event_text_preview": 2, "rewind": 2,
     "new_event": 2, "create_event": 2, "set_phase": 2, "past_events": 2,
     "register": 0, "update_registration": 2,
