@@ -172,8 +172,9 @@ def view(bot, uid):
             out["rules"] = rules_for(s, me.person.id)
             # Fordern (plan 2): the same as the web page's
             out["challenges"] = app.challenge_view(me.person.id)
-            from .play import fix_view
+            from .play import fix_view, my_results
             out["fixable"] = fix_view(app, me.person.id)
+            out["mine_results"] = my_results(app, me.person.id)
             m, _ = live_match(s, me.person.id)
             if m:
                 out["scores"] = bool(s.match_rule(m, "player_scores"))

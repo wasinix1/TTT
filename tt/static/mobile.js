@@ -110,6 +110,25 @@ const STR = {
     tgOffer: 'We’ll message you on Telegram when you’re up and when your table is free.', tgGo: 'Table calls on Telegram',
     claimBy: b => `${b} reported a result`, claimQ: (w, a, b) => `${w ? 'You win' : 'You lose'} ${a}:${b} — right?`,
     yes: 'Right', no: 'Not right',
+    paAfter: 'Break after this match', paAfterOn: () => 'Your break starts after this match.',
+    lvGo: () => 'We have to go now', lvH: () => 'You have to go now?',
+    lvQ: (o) => `The match is called off and doesn’t count. ${o} play next; you’re on a break.`,
+    lvYes: () => 'Yes, we have to go', lvNo: 'Never mind',
+    dqH: () => 'Are you done?', dqP: m => `This match has been going for ${m} minutes and nothing is entered yet.`,
+    dqStill: () => 'Still playing', npGo: 'Not played', npH: 'Not played?',
+    npQ: () => 'The match doesn’t count, and both sides are back in the line.', npYes: 'Yes, not played',
+    tfH: t => `${t} looks empty?`, tfP: m => `A match there has been going for ${m} minutes with nothing entered. If nobody is playing there any more, free the table — then you’re on.`,
+    tfGo: t => `${t} is empty`, tfSure: 'Really empty?', tfQ: 'Anyone still playing there loses their match — it won’t count.', tfYes: t => `Yes, ${t} is empty`,
+    rsH: () => 'Need to step away?', rsQ: (eta, pos) => eta != null && eta < 10
+      ? `You’re up in about ${eta} min — enough for something quick, otherwise take a break. With a break, the waiting list moves up after 10 minutes.`
+      : `You’re ${eta != null ? `up in about ${eta} min` : pos ? `number ${pos} in line` : 'not up yet'}. Until then you keep your place without a break. With a break, the waiting list moves up after 10 minutes.`,
+    rsSoon: () => 'You’re up next. Leave now and the wall calls you for nothing — better take a break. With a break, the waiting list moves up after 10 minutes.',
+    rsYes: 'Break anyway', rsNo: () => 'Stay in line',
+    brkUntil: t => `Break until ${t}`, brkWhy: () => 'Someone is waiting for a place. If you’re not back by then, the waiting list moves up — your results stay.',
+    brkLostH: 'Your place has gone', brkLost: () => 'Your break ran over 10 minutes while someone waited for a place. Your results stay. Back? Then you go to the end of the waiting list.',
+    brkBack: 'Back — onto the waiting list', brkLostF: 'The break ran over 10 minutes',
+    koOutH: 'The knockout is on', koThanks: 'Thanks', koDoneF: 'Without you — your results stay in the table', koFree: () => 'You’re not in it — play on if you like: free matches on tables the knockout doesn’t need. They no longer count.',
+    koDone: () => 'You’re not in it — thanks for playing! Your results stay in the table.',
     pause: 'Break', back: 'I’m back', leave: 'I’m going home', stay: 'Still here',
     leaveQ: 'Going home? Your open matches go to your opponents as walkovers.',
     evening: 'Your evening', stillToPlay: 'Still to play', w: 'W', l: 'L',
@@ -133,15 +152,47 @@ const STR = {
     reportedAuto: (s, t) => `Reported ${s} — counts at ${t} unless they object`, reportedWait: s => `Reported ${s} — waiting for the other side`,
     padNoteAuto: (o, m) => `${o} confirms, or it counts after ${m} min.`,
     setsNote: 'Tap the result, your sets first.', addPoints: 'Enter points instead',
+    // the result in three steps: who won, the losers' sets, one sentence to check
+    rWho: 'Who won?', rYou: pl => pl ? 'you two' : 'you', rTable: (t, bo) => [t, 'Best of ' + bo].filter(Boolean).join(' · '),
+    rWon: (w, pl) => `${w} won`, rLost: l => `How many sets did ${l} win?`,
+    rCheck: 'Is that right?', rWins: pl => pl ? 'win' : 'wins', rAgainst: 'against',
+    rNoteAuto: (o, m, pl) => `${o} ${pl ? 'see' : 'sees'} it straight away. If nobody objects, it counts after ${m} minutes.`,
+    rNote: (o, pl) => `${o} ${pl ? 'confirm' : 'confirms'} it.`,
+    rSend: 'Yes, enter it', rBack: 'Back', rCancel: 'Cancel',
+    dMine: (o, won, sc, pl) => `You entered: you ${won ? 'win' : 'lose'} ${sc}. ${o} ${/ & /.test(o) ? 'say' : 'says'} that’s not right.`,
+    dTheirs: (o, won, sc, pl) => `${o} entered: you ${won ? 'win' : 'lose'} ${sc}. You said that’s not right.`,
+    dAgain: 'Enter it again together — what both of you enter counts.',
+    // what the other side sees
+    cBy: (b, pl) => `${b} entered the result`, cLost: (a, b, pl) => `You lost ${a}:${b}`,
+    cWon: (a, b, pl) => `You won ${a}:${b}`, cAt: (t, pl) => `Counts at ${t} unless you object.`,
+    cNoWon: pl => pl ? 'Not right — we won' : 'Not right — I won', cNo: 'Not right',
     // Fordern (plan 2)
-    chH: 'Challenge', chNote: 'Pick who you want to play next. You keep your place in the line.',
+    chH: 'Challenge', chClose: 'Close', chUs: 'You', chMe: 'You', chThem: 'Opponent', chTap: pl => pl ? 'Tap a team' : 'Tap a player',
+    chWhy: { busy: () => 'has a challenge', now: () => 'playing you now', last: () => 'just played you', next: () => 'up next' },
+    chNext: pl => pl ? 'You’re up next — challenge after this match.' : 'You’re up next — challenge after this match.',
+    chSend: (a, b) => `${a} challenge ${b}`, chPickOne: () => 'Who do you want to challenge?',
+    chKeep: () => 'You play at the place of whichever side is further back in the line — and against nobody else until then.',
+    chFindT: 'Find a team or name', chFindP: 'Find a name', chNone: 'Nobody by that name can be challenged right now.', chNote: 'Pick who you want to play next.',
     chGo: 'Challenge', chInBy: w => `${w} challenge you`, chInQ: 'To play you next, once it is your turn. No answer is a no.',
     chYes: 'Accept', chNo: 'No', chOff: 'Call off',
     chOut: (o, t) => `Challenge to ${o} — waiting for an answer` + (t ? ` until ${t}` : ''),
-    chOn: o => `Challenge accepted — you play ${o} once it is your turn`,
+    chOn: o => `Accepted — your next match is against ${o}. When: see above.`,
     chPlaying: o => `Your challenge against ${o} is on`,
     ciH: 'Not on the list?', ciP: 'Check yourself in and you’re in the line.', ciName: 'First and last name', ciPartner: 'Partner, first and last name', ciGo: 'Check me in',
     ciReg: 'Signed up already? Search your name.', ciRegRow: c => 'signed up · ' + c, ciTap: 'check in',
+    // the check-in screen after the scan (round 2)
+    c2Kick: 'Check in', c2Where: 'Where are you playing?', c2Name: 'Your name', c2NameP: 'First and last name',
+    c2Mate: 'Who are you playing with?', c2MateP: 'First and last name', c2Seek: 'I’m still looking for a partner',
+    c2SeekNote: 'You’ll play with the next one who checks in alone.',
+    c2Signed: 'Signed up', c2OnPhone: 'Signed up on this phone', c2Here: 'Already here',
+    c2UsPair: 'That’s us — check in', c2UsOne: 'That’s me — check in', c2MeHere: 'That’s me',
+    c2GoPair: 'We’re here', c2GoOne: 'I’m here', c2GoSeek: 'I’m here — find me a partner',
+    c2Whole: 'First and last name — the wall only shows first names.',
+    c2Already: 'Already checked in? Tap your name', c2Watch: 'Just watching', c2Change: 'change',
+    c2Full: 'Full — waiting list', c2Listed: 'On the waiting list',
+    c2FindH: 'What’s your name?', c2FindHint: 'Signed up? Type your name — your entry shows up here.',
+    c2None: n => `No entry under “${n}”.`, c2TapHit: 'That’s you? Tap it.', c2New: 'Not signed up? Play anyway', c2NewGo: 'Play without signing up',
+    c2Back: '← Signed up? Find your name',
     ciPairK: 'With a partner', ciSeekK: 'Looking for one',
     ciWhole: 'First and last name, please — the wall only shows the first name.',
     ciWaiting: 'You’re on the list — you’ll play with the next one who checks in alone.',
@@ -153,15 +204,20 @@ const STR = {
     iosAdd: 'On an iPhone: tap Share → Add to Home Screen, open TTT from there, and turn on calls.',
     callBlocked: 'Notifications are blocked for this page — allow them in your browser’s settings.',
     // what to do now, in a line
-    hWait: 'You’re in the line — this page and the wall show when you’re up. Stepping away? Tap Break, so nobody waits for you.',
-    hNext: 'Head over now, so the table isn’t kept waiting.',
-    hPlay: a => 'After the match, one of you enters the result here and the other confirms it' + (a ? `, or it counts after ${a} min.` : '.'),
-    hPlayDesk: 'Match over? Report the result to the ref or the desk right away.',
-    hRest: 'You won’t be called. Tap I’m back and you join the end of the line.',
-    hWaitDesk: 'You’re in the line — this page and the wall show when you’re up. Stepping away? Tell the desk.',
-    hRestDesk: 'You won’t be called. Tell the desk when you’re back.',
     // the evening in a few lines
     howLink: 'How tonight works', guideH: 'How tonight works', gotIt: 'Got it',
+    // the evening as three steps, the current one lit (round 2)
+    fSteps: ['Wait', 'Play', 'Result'],
+    fWait: own => own ? 'The wall and this phone call you. Stepping away? Tap Break.' : 'The wall and this phone call you. Stepping away? Tell the desk.',
+    fNext: own => own ? 'Need to step away? Tap Break now.' : '', fRest: () => '',
+    fPlay: sc => sc ? 'Afterwards one side enters the result.' : 'Afterwards, tell the ref or the desk the result.',
+    fMine: () => '',
+    fTheirs: 'Confirm the other side’s result above.',
+    // first visit: three rules, then gone (round 2)
+    iH: 'GAME MODE:', iCalled: 'You’re called — on the wall and here.',
+    iResult: sc => sc ? 'After the match one side enters the result, the other confirms.' : 'After the match, tell the ref or the desk the result.',
+    iBreak: 'Stepping away? Tap Break.', iOk: 'Got it',
+    iCh: pl => `<b>Challenge:</b> want to play a particular ${pl ? 'team' : 'person'}? Tap “Challenge”, or tell a referee.`,
     // the guide: a headline you get at a glance, then the detail
     gsPlay: 'Getting a match', gsAfter: 'After the match', gsIf: 'If something comes up',
     g1: ['Check in and you’re in the line', 'Nobody keeps a list.'],
@@ -174,18 +230,25 @@ const STR = {
     g4: ['Stepping away? Tap Break', 'So nobody waits for you, and I’m back when you return. Leaving? Tap I’m going home.'],
     g5: ['Opponent not there after 3 minutes?', 'Tap “Opponent not here?” and you go back in the line.'],
     g6: ['Wrong result? Fix it within 30 minutes', 'The other side confirms the correction.'],
-    gDrop: ['Nobody entered a result?', 'A match that runs far too long is dropped: it doesn’t count, and you’re both back in the line.'],
     gBal: ['Matches even out', 'As the evening goes on, you mostly play people at your level tonight.'],
     gCh: ['Challenge somebody', 'Under Challenge, pick who you want to play next. Once they accept, you meet as soon as one of you is next in line — nobody skips the queue.'],
     // correcting your last result
-    fixLink: o => `Wrong result against ${o}?`, fixH: 'Correct the result', fixNote: o => `${o} confirms the correction — then it’s changed.`,
+    fixLink: o => `Wrong result against ${o}?`, fixH: 'Correct the result', fixNote: o => `${o} ${/ & /.test(o) ? 'confirm' : 'confirms'} the correction — then it’s changed.`,
     fixSent: s => `Correction sent: ${s} — waiting for the other side`,
+    // your results tonight, each one appealable (round 2)
+    mH: 'Your matches', mVs: o => 'against ' + o, mAppeal: 'Not right?', mUnconf: pl => 'counted without ' + (pl ? 'your' : 'your') + ' confirmation',
+    mFix: s => `Correction sent: ${s}`,
+    pH: pl => 'Counted without your confirmation', pLost: (o, sc, pl) => `You lost ${sc} against ${o}`,
+    pOk: 'That’s right', pNo: 'Not right',
+    fxBy: b => `${b} ${/ & /.test(b) ? 'want' : 'wants'} to correct a result`,
+    fxNow: (won, sc, pl) => `Should be: you ${won ? 'win' : 'lose'} ${sc}`,
+    fxWas: (won, sc, pl, t) => `Entered: you ${won ? 'win' : 'lose'} ${sc}` + (t ? ` · match at ${t}` : ''),
     fixBy: b => `${b} says your last result was wrong`, fixWas: g => `Entered: ${g}`, fixQ: (w, a, b) => `It should be ${a}:${b} — ${w ? 'you win' : 'you lose'}. Right?`,
     t: { push_on: 'Calls on ✓', push_off: 'Calls off',
          fix_same: 'That’s what was entered', fix_sent: 'Sent — the other side confirms', fix_agreed: 'Corrected ✓',
          fix_disputed: 'That doesn’t match theirs — tell the organisers', rest_on: 'On a break — you won’t be called', rest_off: 'Welcome back — you’re in the line', leave_on: 'Signed out — safe home', leave_off: 'Glad you’re still here',
          sent: 'Sent — the other side confirms', agreed: 'Entered ✓', disputed: 'That doesn’t match — enter it again, both of you',
-         stale: 'Already entered', gone: 'Already settled', withdrawn: 'Taken back', no_show: 'Table freed', in: 'You’re in ✓',
+         stale: 'Already entered', gone: 'Already settled', withdrawn: 'Taken back', no_show: 'Table freed', leave_now: 'Called off — you’re on a break', not_played: 'Doesn’t count — you’re back in the line', table_free: 'Table freed — you’re on next', rest_after_on: 'Break after this match ✓', rest_after_off: 'No break after all', in: 'You’re in ✓',
          waiting: 'Looking for a partner — we’ll let you know',
          waitlist: 'Full — you’re on the waiting list', unwait: 'Off the waiting list',
          challenge_open: 'Challenge sent — they have 10 minutes', challenge_accepted: 'Accepted ⚔️',
@@ -244,6 +307,26 @@ const STR = {
     tgOffer: 'Wir schreiben dir auf Telegram — wenn du gleich dran bist, und wenn dein Tisch frei ist.', tgGo: 'Tischaufrufe aufs Handy',
     claimBy: b => `${b} meldet ein Ergebnis`, claimQ: (w, a, b) => `${w ? 'Du gewinnst' : 'Du verlierst'} ${a}:${b} — stimmt das?`,
     yes: 'Stimmt', no: 'Stimmt nicht',
+    paAfter: 'Pause nach diesem Spiel', paAfterOn: pl => pl ? 'Nach diesem Spiel habt ihr Pause.' : 'Nach diesem Spiel hast du Pause.',
+    lvGo: pl => pl ? 'Wir müssen jetzt weg' : 'Ich muss jetzt weg', lvH: pl => pl ? 'Ihr müsst jetzt weg?' : 'Du musst jetzt weg?',
+    lvQ: (o, pl) => `Das Spiel wird abgebrochen und zählt nicht. ${o} ${/ & /.test(o) ? 'sind' : 'ist'} als Nächstes dran, ${pl ? 'ihr habt' : 'du hast'} Pause.`,
+    lvYes: pl => pl ? 'Ja, wir müssen weg' : 'Ja, ich muss weg', lvNo: 'Doch nicht',
+    dqH: pl => pl ? 'Seid ihr fertig?' : 'Bist du fertig?', dqP: m => `Das Spiel läuft schon ${m} Minuten, und noch ist nichts eingetragen.`,
+    dqStill: pl => pl ? 'Wir spielen noch' : 'Ich spiele noch', npGo: 'Nicht gespielt', npH: 'Nicht gespielt?',
+    npQ: pl => `Das Spiel zählt nicht, und ${pl ? 'ihr seid' : 'du bist'} wieder in der Reihe — die andere Seite auch.`, npYes: 'Ja, nicht gespielt',
+    tfH: t => `${t} sieht leer aus?`, tfP: (m, pl) => `Dort läuft seit ${m} Minuten ein Spiel, und nichts ist eingetragen. Spielt dort niemand mehr, ${pl ? 'gebt' : 'gib'} den Tisch frei — dann geht es los.`,
+    tfGo: t => `${t} ist leer`, tfSure: 'Wirklich leer?', tfQ: 'Wer dort noch spielt, verliert sein Spiel — es zählt nicht.', tfYes: t => `Ja, ${t} ist leer`,
+    rsH: pl => pl ? 'Ihr müsst kurz weg?' : 'Du musst kurz weg?',
+    rsQ: (eta, pos, pl) => eta != null && eta < 10
+      ? `${pl ? 'Ihr seid' : 'Du bist'} in ca. ${eta} Min. dran — für ganz kurz reicht das, sonst Pause. Mit Pause rückt nach 10 Minuten die Warteliste nach.`
+      : `${pl ? 'Ihr seid' : 'Du bist'} ${eta != null ? `erst in ca. ${eta} Min.` : pos ? `auf Platz ${pos}` : 'noch nicht gleich'} dran. Bis dahin ${pl ? 'behaltet ihr euren' : 'behältst du deinen'} Platz auch ohne Pause. Mit Pause rückt nach 10 Minuten die Warteliste nach.`,
+    rsSoon: pl => `${pl ? 'Ihr seid' : 'Du bist'} gleich dran. ${pl ? 'Geht ihr' : 'Gehst du'} jetzt, ruft die Wand ${pl ? 'euch' : 'dich'} vergeblich — dann lieber Pause. Mit Pause rückt nach 10 Minuten die Warteliste nach.`,
+    rsYes: 'Trotzdem Pause', rsNo: pl => pl ? 'Wir bleiben dran' : 'Ich bleibe dran',
+    brkUntil: t => `Pause bis ${t}`, brkWhy: pl => `Jemand wartet auf einen Platz. ${pl ? 'Seid ihr' : 'Bist du'} bis dahin nicht zurück, rückt die Warteliste nach — ${pl ? 'eure' : 'deine'} Ergebnisse bleiben.`,
+    brkLostH: 'Euer Platz ist weitergegangen', brkLost: pl => `${pl ? 'Eure' : 'Deine'} Pause war länger als 10 Minuten, und jemand hat auf einen Platz gewartet. ${pl ? 'Eure' : 'Deine'} Ergebnisse bleiben. Wieder da? Dann ${pl ? 'kommt ihr' : 'kommst du'} hinten auf die Warteliste.`,
+    brkBack: 'Wieder da — auf die Warteliste', brkLostF: 'Die Pause war länger als 10 Minuten',
+    koOutH: 'Das K.O. läuft', koThanks: 'Danke', koDoneF: 'Ohne euch — eure Ergebnisse bleiben in der Tabelle', koFree: pl => `${pl ? 'Ihr seid' : 'Du bist'} nicht dabei — ${pl ? 'spielt' : 'spiel'} gern weiter: freie Spiele auf den Tischen, die das K.O. nicht braucht. Sie zählen nicht mehr.`,
+    koDone: pl => `${pl ? 'Ihr seid' : 'Du bist'} nicht dabei — danke fürs Mitspielen! ${pl ? 'Eure' : 'Deine'} Ergebnisse bleiben in der Tabelle.`,
     pause: 'Pause', back: 'Ich bin wieder da', leave: 'Ich gehe heim', stay: 'Doch noch da',
     leaveQ: 'Gehst du für heute? Deine offenen Spiele gehen dann kampflos an deine Gegner:innen.',
     evening: 'Dein Abend', stillToPlay: 'Noch zu spielen', w: 'S', l: 'N',
@@ -264,14 +347,43 @@ const STR = {
     reportedAuto: (s, t) => `Gemeldet: ${s} — zählt um ${t}, wenn niemand widerspricht`, reportedWait: s => `Gemeldet: ${s} — wartet auf die andere Seite`,
     padNoteAuto: (o, m) => `${o} bestätigt, sonst zählt es nach ${m} Min.`,
     setsNote: 'Tipp das Ergebnis, deine Sätze zuerst.', addPoints: 'Punkte nachtragen',
-    chH: 'Fordern', chNote: 'Such dir aus, gegen wen ihr als Nächstes spielen wollt. Euer Platz in der Reihe bleibt.',
+    rWho: 'Wer hat gewonnen?', rYou: pl => pl ? 'ihr' : 'du', rTable: (t, bo) => [t, 'Best of ' + bo].filter(Boolean).join(' · '),
+    rWon: (w, pl) => `${w} ${pl ? 'haben' : 'hat'} gewonnen`, rLost: l => `Wie viele Sätze ${/ & /.test(l) ? 'haben' : 'hat'} ${l} geholt?`,
+    rCheck: 'Stimmt das?', rWins: pl => pl ? 'gewinnen' : 'gewinnt', rAgainst: 'gegen',
+    rNoteAuto: (o, m, pl) => `${o} ${pl ? 'sehen' : 'sieht'} es sofort. Sagt niemand etwas, zählt es nach ${m} Minuten.`,
+    rNote: (o, pl) => `${o} ${pl ? 'bestätigen' : 'bestätigt'} es.`,
+    rSend: 'Ja, eintragen', rBack: 'Zurück', rCancel: 'Abbrechen',
+    dMine: (o, won, sc, pl) => `${pl ? 'Ihr hattet' : 'Du hattest'} eingetragen: ${pl ? 'ihr' : 'du'} ${won ? (pl ? 'gewinnt' : 'gewinnst') : (pl ? 'verliert' : 'verlierst')} ${sc}. ${o} ${/ & /.test(o) ? 'sagen' : 'sagt'}: stimmt nicht.`,
+    dTheirs: (o, won, sc, pl) => `${o} ${/ & /.test(o) ? 'hatten' : 'hatte'} eingetragen: ${pl ? 'ihr' : 'du'} ${won ? (pl ? 'gewinnt' : 'gewinnst') : (pl ? 'verliert' : 'verlierst')} ${sc}. ${pl ? 'Ihr habt' : 'Du hast'} gesagt: stimmt nicht.`,
+    dAgain: 'Tragt es nochmal ein — zählt, wenn beide dasselbe eintragen.',
+    cBy: (b, pl) => `${b} ${pl ? 'haben' : 'hat'} eingetragen`, cLost: (a, b, pl) => `${pl ? 'Ihr habt' : 'Du hast'} ${a}:${b} verloren`,
+    cWon: (a, b, pl) => `${pl ? 'Ihr habt' : 'Du hast'} ${a}:${b} gewonnen`, cAt: (t, pl) => `Zählt um ${t}, wenn ${pl ? 'ihr' : 'du'} nichts ${pl ? 'sagt' : 'sagst'}.`,
+    cNoWon: pl => pl ? 'Stimmt nicht — wir haben gewonnen' : 'Stimmt nicht — ich habe gewonnen', cNo: 'Stimmt nicht',
+    chH: 'Fordern', chClose: 'Schließen', chUs: 'Ihr', chMe: 'Du', chThem: 'Gegner', chTap: pl => pl ? 'Team antippen' : 'Name antippen',
+    chWhy: { busy: () => 'hat schon eine Forderung', now: pl => pl ? 'spielt gerade gegen euch' : 'spielt gerade gegen dich', last: pl => pl ? 'gerade gegen euch gespielt' : 'gerade gegen dich gespielt', next: () => 'ist als Nächstes dran' },
+    chNext: pl => pl ? 'Ihr seid als Nächstes dran — fordern geht nach diesem Spiel.' : 'Du bist als Nächstes dran — fordern geht nach diesem Spiel.',
+    chSend: (a, b, pl) => `${a} ${pl ? 'fordern' : 'fordert'} ${b}`, chPickOne: pl => pl ? 'Wen wollt ihr fordern?' : 'Wen willst du fordern?',
+    chKeep: pl => `Gespielt wird auf dem Platz ${pl ? 'des Teams' : 'von dem'}, ${pl ? 'das' : 'der'} weiter hinten in der Reihe steht — bis dahin ${pl ? 'spielt ihr' : 'spielst du'} gegen niemand anderen.`,
+    chFindT: 'Team oder Name suchen', chFindP: 'Name suchen', chNone: 'Niemand mit diesem Namen, der gerade gefordert werden kann.', chNote: 'Such dir aus, gegen wen ihr als Nächstes spielen wollt.',
     chGo: 'Fordern', chInBy: w => `${w} fordern euch`, chInQ: 'Als nächstes Spiel, sobald ihr dran seid. Keine Antwort heißt nein.',
     chYes: 'Annehmen', chNo: 'Nein', chOff: 'Absagen',
     chOut: (o, t) => `Forderung an ${o} — wartet auf Antwort` + (t ? ` bis ${t}` : ''),
-    chOn: o => `Forderung angenommen — ihr spielt gegen ${o}, sobald ihr dran seid`,
+    chOn: o => `Angenommen — euer nächstes Spiel ist gegen ${o}. Wann, steht oben.`,
     chPlaying: o => `Eure Forderung gegen ${o} läuft`,
     ciH: 'Nicht auf der Liste?', ciP: 'Trag dich selbst ein und du bist in der Reihe.', ciName: 'Vor- und Nachname', ciPartner: 'Partner:in, Vor- und Nachname', ciGo: 'Ich bin da',
     ciReg: 'Schon angemeldet? Such deinen Namen.', ciRegRow: c => 'angemeldet · ' + c, ciTap: 'einchecken',
+    c2Kick: 'Einchecken', c2Where: 'Wo spielst du mit?', c2Name: 'Wie heißt du?', c2NameP: 'Vor- und Nachname',
+    c2Mate: 'Mit wem spielst du?', c2MateP: 'Vor- und Nachname', c2Seek: 'Ich suche noch jemanden',
+    c2SeekNote: 'Du spielst mit der nächsten Person, die allein eincheckt.',
+    c2Signed: 'Angemeldet', c2OnPhone: 'Auf diesem Handy angemeldet', c2Here: 'Schon da',
+    c2UsPair: 'Das sind wir — einchecken', c2UsOne: 'Das bin ich — einchecken', c2MeHere: 'Das bin ich',
+    c2GoPair: 'Wir sind da', c2GoOne: 'Ich bin da', c2GoSeek: 'Ich bin da — such mir jemanden',
+    c2Whole: 'Bitte Vor- und Nachnamen — die Wand zeigt nur Vornamen.',
+    c2Already: 'Schon eingecheckt? Namen tippen', c2Watch: 'Nur zuschauen', c2Change: 'ändern',
+    c2Full: 'Voll — Warteliste', c2Listed: 'Auf der Warteliste',
+    c2FindH: 'Wie heißt du?', c2FindHint: 'Angemeldet? Tipp deinen Namen — deine Anmeldung erscheint hier.',
+    c2None: n => `Keine Anmeldung unter „${n}“.`, c2TapHit: 'Das bist du? Tipp drauf.', c2New: 'Nicht angemeldet? Spontan mitspielen', c2NewGo: 'Spontan mitspielen',
+    c2Back: '← Angemeldet? Namen suchen',
     ciPairK: 'Mit Partner:in', ciSeekK: 'Partner:in gesucht',
     ciWhole: 'Bitte Vor- und Nachnamen — öffentlich zeigen wir nur den Vornamen.',
     ciWaiting: 'Du stehst auf der Liste — du spielst mit der nächsten Person, die allein eincheckt.',
@@ -281,14 +393,17 @@ const STR = {
     callGo: 'Aufrufe einschalten', callOn: 'Aufrufe kommen auf dieses Handy', callOff: 'Ausschalten', orTg: 'oder über Telegram',
     iosAdd: 'Auf dem iPhone: Teilen → Zum Home-Bildschirm, TTT von dort öffnen und Aufrufe einschalten.',
     callBlocked: 'Mitteilungen sind für diese Seite blockiert — erlaube sie in den Browser-Einstellungen.',
-    hWait: 'Du bist in der Reihe — diese Seite und die Wand zeigen, wann du dran bist. Kurz weg? Tipp Pause, damit niemand auf dich wartet.',
-    hNext: 'Geh jetzt rüber, damit der Tisch nicht auf dich wartet.',
-    hPlay: a => 'Nach dem Spiel trägt eine Seite das Ergebnis hier ein, die andere bestätigt' + (a ? ` — sonst zählt es nach ${a} Min.` : '.'),
-    hPlayDesk: 'Spiel vorbei? Meldet das Ergebnis sofort beim Schiri oder bei der Orga.',
-    hRest: 'Du wirst nicht aufgerufen. Tipp „Ich bin wieder da“ und du stellst dich hinten an.',
-    hWaitDesk: 'Du bist in der Reihe — diese Seite und die Wand zeigen, wann du dran bist. Kurz weg? Sag am Eingang Bescheid.',
-    hRestDesk: 'Du wirst nicht aufgerufen. Sag am Eingang Bescheid, wenn du wieder da bist.',
     howLink: 'So läuft der Abend', guideH: 'So läuft der Abend', gotIt: 'Alles klar',
+    fSteps: ['Warten', 'Spielen', 'Ergebnis'],
+    fWait: own => own ? 'Wand und Handy rufen dich. Kurz weg? Pause tippen.' : 'Wand und Handy rufen dich. Kurz weg? Sag am Eingang Bescheid.',
+    fNext: own => own ? 'Musst du kurz weg? Dann jetzt Pause tippen.' : '', fRest: () => '',
+    fPlay: sc => sc ? 'Danach trägt eine Seite das Ergebnis ein.' : 'Danach das Ergebnis beim Schiri oder der Orga melden.',
+    fMine: () => '',
+    fTheirs: 'Bestätige oben das Ergebnis der anderen Seite.',
+    iH: 'SPIELMODUS:', iCalled: 'Du wirst aufgerufen — auf der Wand und hier.',
+    iResult: sc => sc ? 'Nach dem Spiel trägt eine Seite das Ergebnis ein, die andere bestätigt.' : 'Nach dem Spiel sagst du das Ergebnis beim Schiri oder der Orga.',
+    iBreak: 'Kurz weg? Pause tippen.', iOk: 'Verstanden',
+    iCh: pl => `<b>Fordern:</b> Du willst gegen ${pl ? 'ein bestimmtes Team' : 'eine bestimmte Person'} spielen? Drücke „Fordern“ oder gib einer Referee-Person Bescheid.`,
     gsPlay: 'Ans Spielen', gsAfter: 'Nach dem Spiel', gsIf: 'Wenn was ist',
     g1: ['Eingecheckt heißt: in der Reihe', 'Niemand führt eine Liste.'],
     g1op: ['Eingecheckt heißt: in der Reihe', 'Noch nicht bereit oder kurz weg? Tipp „Pause“, dann „Ich bin wieder da“, sobald du bereit bist. Gehst du? Tipp „Ich gehe heim“.'],
@@ -299,17 +414,23 @@ const STR = {
     g4: ['Kurz weg? Tipp Pause', 'Damit niemand auf dich wartet, und „Ich bin wieder da“, wenn du zurück bist. Gehst du? Tipp „Ich gehe heim“.'],
     g5: ['Gegenseite nach 3 Minuten nicht da?', 'Tipp „Gegenseite nicht da?“ — du bist wieder in der Reihe.'],
     g6: ['Falsch eingetragen? 30 Minuten zum Korrigieren', 'Die andere Seite bestätigt die Korrektur.'],
-    gDrop: ['Niemand trägt etwas ein?', 'Läuft ein Spiel viel zu lange, wird es gestrichen: Es zählt nicht, und ihr seid beide wieder in der Reihe.'],
     gBal: ['Ausgeglichene Spiele', 'Im Lauf des Abends spielst du meist gegen Leute auf deinem Niveau.'],
     gCh: ['Fordern', 'Unter „Fordern“ suchst du aus, gegen wen ihr als Nächstes spielen wollt. Nehmen sie an, spielt ihr, sobald einer von euch dran ist — niemand überholt die Reihe.'],
-    fixLink: o => `Falsches Ergebnis gegen ${o}?`, fixH: 'Ergebnis korrigieren', fixNote: o => `${o} bestätigt die Korrektur — dann wird es geändert.`,
+    fixLink: o => `Falsches Ergebnis gegen ${o}?`, fixH: 'Ergebnis korrigieren', fixNote: o => `${o} ${/ & /.test(o) ? 'bestätigen' : 'bestätigt'} die Korrektur — dann wird es geändert.`,
     fixSent: s => `Korrektur gesendet: ${s} — wartet auf die andere Seite`,
+    mH: 'Deine Spiele', mVs: o => 'gegen ' + o, mAppeal: 'Stimmt nicht?', mUnconf: pl => 'ohne ' + (pl ? 'eure' : 'deine') + ' Bestätigung gezählt',
+    mFix: s => `Korrektur gesendet: ${s}`,
+    pH: pl => 'Ohne ' + (pl ? 'eure' : 'deine') + ' Bestätigung gezählt', pLost: (o, sc, pl) => `${pl ? 'Ihr habt' : 'Du hast'} ${sc} gegen ${o} verloren`,
+    pOk: 'Passt', pNo: 'Stimmt nicht',
+    fxBy: b => `${b} ${/ & /.test(b) ? 'wollen' : 'will'} ein Ergebnis korrigieren`,
+    fxNow: (won, sc, pl) => `Richtig wäre: ${pl ? 'ihr' : 'du'} ${won ? (pl ? 'gewinnt' : 'gewinnst') : (pl ? 'verliert' : 'verlierst')} ${sc}`,
+    fxWas: (won, sc, pl, t) => `Eingetragen ist: ${pl ? 'ihr' : 'du'} ${won ? (pl ? 'gewinnt' : 'gewinnst') : (pl ? 'verliert' : 'verlierst')} ${sc}` + (t ? ` · Spiel von ${t}` : ''),
     fixBy: b => `${b} meldet einen Fehler im letzten Ergebnis`, fixWas: g => `Eingetragen: ${g}`, fixQ: (w, a, b) => `Richtig wäre ${a}:${b} — ${w ? 'du gewinnst' : 'du verlierst'}. Stimmt das?`,
     t: { push_on: 'Aufrufe an ✓', push_off: 'Aufrufe aus',
          fix_same: 'So ist es schon eingetragen', fix_sent: 'Gesendet — die andere Seite bestätigt', fix_agreed: 'Korrigiert ✓',
          fix_disputed: 'Passt nicht zur anderen Seite — sag der Orga Bescheid', rest_on: 'Pause — wir rufen dich nicht auf', rest_off: 'Willkommen zurück', leave_on: 'Gute Heimfahrt!', leave_off: 'Schön, dass du noch da bist',
          sent: 'Gesendet — die andere Seite bestätigt', agreed: 'Eingetragen ✓', disputed: 'Passt nicht zusammen — tragt es beide nochmal ein',
-         stale: 'Schon eingetragen', gone: 'Schon erledigt', withdrawn: 'Zurückgezogen', no_show: 'Tisch frei', in: 'Du bist dabei ✓',
+         stale: 'Schon eingetragen', gone: 'Schon erledigt', withdrawn: 'Zurückgezogen', no_show: 'Tisch frei', leave_now: 'Abgebrochen — ihr habt Pause', not_played: 'Zählt nicht — ihr seid wieder in der Reihe', table_free: 'Tisch frei — gleich geht es los', rest_after_on: 'Nach diesem Spiel: Pause ✓', rest_after_off: 'Doch keine Pause', in: 'Du bist dabei ✓',
          waiting: 'Partner:in gesucht — wir sagen Bescheid' ,
          waitlist: 'Voll — ihr steht auf der Warteliste', unwait: 'Von der Warteliste genommen',
          challenge_open: 'Gefordert — sie haben 10 Minuten', challenge_accepted: 'Angenommen ⚔️',
@@ -317,7 +438,9 @@ const STR = {
          challenge_played: 'Schon gespielt', challenge_gone: 'Die ist erledigt', challenge_on: 'Läuft schon' },
   },
 };
-let LANG = SHELL === 'tg' ? 'de' : 'en';
+// the phone's own language: German phones get German, like the wall and the
+// bot; anything else English
+let LANG = SHELL === 'tg' || /^de\b/i.test((navigator.languages || [navigator.language || ''])[0] || '') ? 'de' : 'en';
 let L = STR[LANG];
 
 /* The console's labels as a player says them — tt/bot.py label_de, ported. */
@@ -408,6 +531,10 @@ const store = {
    object with the same four calls as window.TTT_IO. */
 
 let venue = '';
+// a poster scanned just now (the code came in with the address), as against
+// a phone that has it from earlier this evening
+let venueFresh = false;
+const CI_SEEN = () => 'ttt_ci_seen_' + (venue || '');
 // a cup's own poster (/checkin?v=…&c=<cup>): open straight on that cup's
 // form, once, for this scan — the next visit is an ordinary one
 let posterCup = '';
@@ -416,6 +543,7 @@ if (!SIM) try {
   if (v) {
     localStorage.setItem(VENUE_KEY, JSON.stringify(v));
     posterCup = (u.searchParams.get('c') || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 20);
+    venueFresh = true;
     u.searchParams.delete('v');
     u.searchParams.delete('c');
     history.replaceState(null, '', u.pathname + u.search + u.hash);
@@ -751,6 +879,11 @@ function heroFor(x) {
       facts: facts(x.since ? L.since(hhmm(x.since)) : '', x.best_of, x.label, x.partners.length ? L.with(x.partners.map(first).join(', ')) : ''),
       oppL: L.against, opp: nice(x.opponent) };
   }
+  if (((PV() || {}).ko || {})[x.eid] === 'done' && x.state !== 'playing') {
+    // open play was cut to a knockout without them, and the rest are done
+    return { key: 'kodone', kind: 'word', a: 4, quiet: true, big: L.koThanks, m: L.koOutH, facts: [L.koDoneF],
+      oppL: L.recordWord, opp: rec ? `${x.won} : ${x.lost}` : '', soft: L.nothingYet };
+  }
   if (x.state === 'waiting' || x.state === 'drawn') {
     if (x.on_deck) {
       return { key: 'next', kind: 'next', big: L.nextWord, m: L.nextM, facts: facts(L.stayClose, x.tables, x.label),
@@ -769,6 +902,11 @@ function heroFor(x) {
   if (x.state === 'resting') {
     return { key: 'rest', kind: 'word', a: 4, quiet: true, big: L.pauseWord, m: L.pauseM,
       facts: [SHELL === 'tg' ? L.pauseFtg : PV() ? L.pauseFweb : L.pauseF], oppL: L.recordWord, opp: rec ? `${x.won} : ${x.lost}` : '', soft: L.nothingYet };
+  }
+  if (x.state === 'withdrawn' && ((PV() || {}).break_out || []).includes(x.eid)) {
+    // the break ran over while somebody waited: not "home", and they can come back
+    return { key: 'gone', kind: 'word', a: 4, quiet: true, big: L.pauseWord, m: L.brkLostH, facts: [L.brkLostF],
+      oppL: L.recordWord, opp: rec ? `${x.won} : ${x.lost}` : '', soft: L.nothingYet };
   }
   if (x.state === 'withdrawn') {
     return { key: 'gone', kind: 'word', a: 4, quiet: true, big: L.goneWord, m: L.goneM, facts: [L.goneF],
@@ -1052,8 +1190,7 @@ function guideSteps() {
           r.scores ? ['g3:' + (r.auto_min || 0), L.g3(r.auto_min), 'gsAfter'] : ['g3desk', L.g3desk, 'gsAfter'],
           r.scores && ['g6', L.g6, 'gsAfter'],
           own && !r.open_play && ['g4', L.g4, 'gsIf'],
-          r.queue && r.scores && ['g5', L.g5, 'gsIf'],
-          r.drop && ['gDrop', L.gDrop, 'gsIf']].filter(Boolean);
+          r.queue && r.scores && ['g5', L.g5, 'gsIf']].filter(Boolean);
 }
 function guideSeen() {
   const seen = store.get(GUIDE_KEY());
@@ -1063,7 +1200,8 @@ function guide() {
   const steps = guideSteps();
   if (!steps.length) return '';
   const seen = guideSeen();
-  if (!ui.guide && (seen === null || steps.every(([k]) => seen.includes(k)))) return '';
+  // the full guide is behind the ? only; a first visit gets intro() instead
+  if (!ui.guide) return '';
   const part = sec => {
     const xs = steps.filter(x => x[2] === sec);
     // the headlines are the guide; each one's detail opens under it on a tap
@@ -1078,21 +1216,6 @@ function howLink() {
   return guideSteps().length ? `<p class="howlink"><button class="link" data-act="guide-open">${esc(L.howLink)}</button></p>` : '';
 }
 
-/* What to do now, in one line under the hero — so nobody has to ask. */
-function howNow(x, v) {
-  const r = v.rules || {};
-  if (x.state === 'playing') {
-    if (!v.scores) return L.hPlayDesk;       // nobody on the phone enters it: go and say
-    if ((v.reported || []).some(c => !c.fix)) return '';
-    return L.hPlay(v.auto_min);
-  }
-  if (!r.queue) return '';
-  const own = ownBreaks(v, x.eid);
-  if (x.state === 'resting') return own ? L.hRest : L.hRestDesk;
-  if (x.state === 'waiting' || x.state === 'drawn') return x.on_deck ? L.hNext : own ? L.hWait : L.hWaitDesk;
-  return '';
-}
-
 function actions(H) {
   const v = PV();
   const offer = SHELL === 'web' ? callCard() : '';
@@ -1100,19 +1223,66 @@ function actions(H) {
     return `<div class="acts"><button class="btn ghost small" data-act="unwait" data-id="${esc(H.wl.id)}">${esc(L.unwait)}</button></div>` + offer;
   if (!v || !H || !H.x) return offer;
   const x = H.x;
-  const how = howNow(x, v);
-  return (how ? `<p class="how">${esc(how)}</p>` : '') + actionButtons(v, x, offer) + fixLine(v);
+  return flow(x, v) + actionButtons(v, x, offer);
 }
 
-/* A result they got wrong: for a while after the match, theirs to correct,
-   with the other side confirming — like a score, on a finished match. */
-function fixLine(v) {
-  const f = v && v.fixable;
-  if (!f) return '';
-  const sent = (v.reported || []).find(c => c.fix);
-  if (sent) return `<div class="acts"><p class="note">${esc(L.fixSent(scoreLine(sent.games)))}</p>
-      <button class="btn ghost small" data-act="withdraw" data-id="${esc(sent.id)}">${esc(L.withdraw)}</button></div>`;
-  return `<div class="acts"><button class="link" data-act="fix-pad">${esc(L.fixLink(nice(f.opponent)))}</button></div>`;
+/* The evening as three steps — Warten, Spielen, Ergebnis — with the one
+   they are on lit and one sentence for it. It follows them, so there is
+   nothing to read ahead and nothing to close. */
+function flow(x, v) {
+  // after open play's cut: say where they stand, once, above anything else
+  const ko = (v.ko || {})[x.eid];
+  if (ko === 'free' && x.state !== 'playing') {
+    const me = (S.entrants || []).find(e => e.id === x.eid), pl = !!me && me.player_ids.length > 1;
+    return `<div class="brk"><b>${esc(L.koOutH)}</b><span>${esc(ko === 'free' ? L.koFree(pl) : L.koDone(pl))}</span></div>`;
+  }
+  const r = v.rules || {};
+  const own = ownBreaks(v, x.eid);
+  const mine = (v.reported || []).some(c => !c.fix), theirs = (v.confirm || []).some(c => !c.fix);
+  let at = -1, line = '';
+  if (x.state === 'playing') {
+    if (mine || theirs) { at = 2; line = theirs ? L.fTheirs : L.fMine(v.auto_min); }
+    else { at = 1; line = L.fPlay(v.scores); }
+  } else if (x.state === 'resting') { at = 0; line = L.fRest(own); }
+  else if (x.state === 'waiting' || x.state === 'drawn') { at = 0; line = x.on_deck ? L.fNext(own) : L.fWait(own); }
+  if (at < 0 || (!r.queue && x.state !== 'playing')) return '';
+  return `<div class="flow${x.state === 'resting' ? ' quiet' : ''}"><ol>${L.fSteps.map((t, i) =>
+    `<li class="${i < at ? 'done' : i === at ? 'on' : ''}"${i === at ? ' aria-current="step"' : ''}>${esc(t)}</li>`).join('')}</ol>${
+    line ? `<p>${esc(line)}</p>` : ''}</div>`;
+}
+
+/* First visit only: the three rules that count. Gone with Verstanden, or
+   on its own once they have been called to a table and it has been up for
+   at least five minutes — and never back by itself (round 2). */
+const INTRO_KEY = () => 'ttt_intro_' + ((S && S.event && S.event.id) || '');
+const INTRO_MIN = 5 * 60 * 1000;
+const INTRO_READ = 4000;
+let introShown = false;   // fade in once per page, not on every repaint
+function intro() {
+  const v = PV();
+  if (!v || !(v.rules || {}).entered) return '';
+  let st = store.get(INTRO_KEY()) || {};
+  if (st.done) return '';
+  const now = Date.now();
+  if (!st.t) st.t = now;
+  if (tonight().some(x => x.state === 'playing')) st.called = true;
+  if (st.called && now - st.t >= INTRO_MIN) st.done = true;
+  store.set(INTRO_KEY(), st);
+  if (st.done) return '';
+  const r = v.rules || {};
+  // Fordern only where a cup of theirs takes challenges: there is a button to press
+  const ch = (v.challenges || [])[0];
+  const che = ch && (S.entrants || []).find(e => e.id === ch.eid);
+  const lines = [L.iCalled, L.iResult(r.scores), (r.breaks || []).length ? L.iBreak : ''].filter(Boolean).map(esc)
+    .concat(ch ? [L.iCh(!!che && che.player_ids.length > 1)] : []);
+  // shown on its own over a blurred page; Verstanden sits under the text and
+  // only takes a tap once there has been time to read it (counted from the
+  // first showing, so a re-render does not restart the wait)
+  const left = Math.max(0, st.t + INTRO_READ - now);
+  if (left) setTimeout(() => { if (!document.querySelector('.intro-veil .btn[disabled]')) return; render(); }, left + 50);
+  const fresh = !introShown; introShown = true;
+  return `<div class="intro-veil${fresh ? ' fresh' : ''}" role="dialog" aria-modal="true"><div class="card2 intro"><h4>${esc(L.iH)}</h4><ol>${lines.map(t => `<li><span>${t}</span></li>`).join('')}</ol>
+    <button class="btn red intro-ok${left ? ' wait' : ''}" data-act="intro-ok"${left ? ` disabled style="--read:${INTRO_READ}ms;--gone:-${INTRO_READ - left}ms"` : ''}><span>${esc(L.iOk)}</span></button></div></div>`;
 }
 
 /* Whether this entry's breaks and going home are the player's own: on the
@@ -1120,29 +1290,133 @@ function fixLine(v) {
    the Mini App has always had them. */
 const ownBreaks = (v, eid) => !(v && v.rules && v.rules.breaks) || v.rules.breaks.includes(eid);
 
+/* At a table, where players take their own breaks (round 2): a break that
+   starts once this match is over, and — asked once more — leaving now,
+   which gives the table back and puts the other side first in line. */
+function away(v, x, entered) {
+  if (!ownBreaks(v, x.eid)) return '';
+  const me = (S.entrants || []).find(e => e.id === x.eid);
+  const pl = !!me && me.player_ids.length > 1;
+  if (ui.leaveAsk === x.eid) return `<div class="leaveq"><b>${esc(L.lvH(pl))}</b>
+      <p>${esc(L.lvQ(nice(x.opponent), pl))}</p>
+      <div class="acts"><button class="btn red wide" data-act="leave-now">${esc(L.lvYes(pl))}</button>
+        <button class="btn ghost" data-act="leave-ask" data-eid="">${esc(L.lvNo)}</button></div></div>`;
+  const resting = !!me && me.resting;
+  return `<div class="away">${resting
+      ? `<span class="note">${esc(L.paAfterOn(pl))}</span><button class="link" data-act="rest" data-eid="${esc(x.eid)}" data-on="">${esc(L.lvNo)}</button>`
+      : `<button class="link" data-act="rest" data-eid="${esc(x.eid)}" data-on="1">${esc(L.paAfter)}</button>`}${
+    entered ? '' : `<button class="link" data-act="leave-ask" data-eid="${esc(x.eid)}">${esc(L.lvGo(pl))}</button>`}</div>`;
+}
+
+/* The clock only asks (round 2). A match that has run long with nothing
+   entered: its players are asked whether they are done; the entry next up
+   may free a table of their cup that looks empty. Nothing happens unless
+   somebody answers. */
+const SNOOZE = 10 * 60;
+const longFor = (b, r) => !!(b && b.overdue_after && r && r.started_ts && !r.entered
+  && Date.now() / 1000 + skew - r.started_ts > b.overdue_after);
+function doneQ(x) {
+  const b = boardFor(x.cup_id);
+  const r = b && (b.playing || []).find(p => p.id === x.match);
+  if (!longFor(b, r)) return '';
+  const until = +(store.get('ttt_snooze_' + x.match) || 0);
+  if (until > Date.now() / 1000) return '';
+  const me = (S.entrants || []).find(e => e.id === x.eid);
+  const pl = !!me && me.player_ids.length > 1;
+  const min = Math.round((Date.now() / 1000 + skew - r.started_ts) / 60);
+  if (ui.npAsk === x.match) return `<div class="leaveq"><b>${esc(L.npH)}</b><p>${esc(L.npQ(pl))}</p>
+      <div class="acts"><button class="btn red wide" data-act="not-played">${esc(L.npYes)}</button>
+        <button class="btn ghost" data-act="np-ask" data-m="">${esc(L.lvNo)}</button></div></div>`;
+  return `<div class="leaveq done"><b>${esc(L.dqH(pl))}</b><p>${esc(L.dqP(min))}</p>
+      <div class="acts"><button class="btn red wide" data-act="pad">${esc(L.report)}</button></div>
+      <div class="away"><button class="link" data-act="snooze" data-m="${esc(x.match)}">${esc(L.dqStill(pl))}</button>
+        <button class="link" data-act="np-ask" data-m="${esc(x.match)}">${esc(L.npGo)}</button></div></div>`;
+}
+function emptyQ(x) {
+  if (!x.on_deck && x.position !== 1) return '';
+  const b = boardFor(x.cup_id);
+  const r = b && (b.playing || []).find(p => longFor(b, p));
+  if (!r) return '';
+  const t = S.tables.find(t => t.number === r.table);
+  const name = t ? tableName(t) : L.table1(r.table);
+  const min = Math.round((Date.now() / 1000 + skew - r.started_ts) / 60);
+  const me = (S.entrants || []).find(e => e.id === x.eid);
+  const pl = !!me && me.player_ids.length > 1;
+  if (ui.tfAsk === r.table) return `<div class="leaveq"><b>${esc(L.tfSure)}</b><p>${esc(L.tfQ)}</p>
+      <div class="acts"><button class="btn red wide" data-act="table-free" data-t="${r.table}">${esc(L.tfYes(name))}</button>
+        <button class="btn ghost" data-act="tf-ask" data-t="">${esc(L.lvNo)}</button></div></div>`;
+  return `<div class="leaveq done"><b>${esc(L.tfH(name))}</b><p>${esc(L.tfP(min, pl))}</p>
+      <div class="acts"><button class="btn ghost" data-act="tf-ask" data-t="${r.table}">${esc(L.tfGo(name))}</button></div></div>`;
+}
+
 function actionButtons(v, x, offer) {
+  if (x.state === 'playing' && v.scores) {
+    const q = doneQ(x);
+    if (q) return q + offer;
+  }
+  if ((x.state === 'waiting' || x.state === 'drawn') && (v.rules || {}).scores) offer = emptyQ(x) + offer;
   if (x.state === 'playing') {
     // the other side never came: offered once they have had time to
     const after = (v.no_show_after || 180), now = Date.now() / 1000 + skew;
     const noShow = x.since && now - x.since > after
       ? `<button class="btn ghost small" data-act="no-show" data-opp="${esc(nice(x.opponent))}">${esc(L.noShow)}</button>` : '';
-    if (!v.scores) return noShow ? `<div class="acts">${noShow}</div>` + offer : offer;
+    if (!v.scores) return (noShow ? `<div class="acts">${noShow}</div>` : '') + away(v, x, false) + offer;
     const mine = (v.reported || []).find(c => !c.fix);
     const line = mine && (mine.counts_at ? L.reportedAuto(scoreLine(mine.games), hhmm(mine.counts_at))
       : SHELL === 'tg' ? L.reported(scoreLine(mine.games), nice(x.opponent)) : L.reportedWait(scoreLine(mine.games)));
-    return (mine
+    // the last report was disputed: both sides see it until one enters again
+    const dsp = !mine && v.disputed;
+    const de = dsp && (S.entrants || []).find(z => z.id === x.eid);
+    const dpl = !!de && de.player_ids.length > 1;
+    const dwon = dsp && setsOf(v.disputed.games)[0] > setsOf(v.disputed.games)[1];
+    const dline = dsp ? `<div class="disputed"><b>${esc((v.disputed.mine ? L.dMine : L.dTheirs)(
+        nice(x.opponent), dwon, scoreLine(v.disputed.games), dpl))}</b><span>${esc(L.dAgain)}</span></div>` : '';
+    return dline + (mine
       ? `<div class="acts"><p class="note">${esc(line)}</p>
           <button class="btn ghost small" data-act="withdraw" data-id="${esc(mine.id)}">${esc(L.withdraw)}</button></div>`
-      : `<div class="acts"><button class="btn red wide" data-act="pad">${esc(L.report)}</button>${noShow}</div>`) + offer;
+      : `<div class="acts"><button class="btn red wide" data-act="pad">${esc(L.report)}</button>${noShow}</div>`) + away(v, x, !!mine) + offer;
   }
+  // the place went to the waiting list: say why, and the way back (round 2)
+  if (x.state === 'withdrawn' && (v.break_out || []).includes(x.eid)) {
+    const lim = (v.break_limit || []).includes(x.cup_id);
+    const m2 = (S.entrants || []).find(e => e.id === x.eid);
+    const p2 = !!m2 && m2.player_ids.length > 1;
+    return `<div class="brk"><b>${esc(L.brkLostH)}</b><span>${esc(L.brkLost(p2))}</span></div><div class="acts">
+      <button class="btn wide" data-act="leave" data-eid="${esc(x.eid)}" data-on="">${esc(lim ? L.brkBack : L.back)}</button></div>` + offer;
+  }
+  if ((v.ko || {})[x.eid] === 'done' && x.state !== 'playing') return offer;   // nothing left to do tonight
   if (!ownBreaks(v, x.eid)) return offer;
-  if (x.state === 'waiting' || x.state === 'drawn' || x.state === 'entered')
-    return `<div class="acts"><button class="btn ghost small" data-act="rest" data-eid="${esc(x.eid)}" data-on="1">${esc(L.pause)}</button></div>` + offer;
-  if (x.state === 'resting') return `<div class="acts">
+  // somebody waits for a place in this cup: a break is ten minutes at most
+  // (round 2), and usually not needed — say how long until they are up
+  const limited = (v.break_limit || []).includes(x.cup_id);
+  const me = (S.entrants || []).find(e => e.id === x.eid);
+  const pl = !!me && me.player_ids.length > 1;
+  if (x.state === 'waiting' || x.state === 'drawn' || x.state === 'entered') {
+    if (limited && ui.restAsk === x.eid) {
+      // the advice follows the time they have: up next — a break is what
+      // keeps the wall from calling them in vain; otherwise only the facts,
+      // and how long they need is theirs to judge
+      const soon = x.on_deck || (x.eta_min != null && x.eta_min <= 3);
+      const pause = `<button class="btn ${soon ? 'red wide' : 'ghost'}" data-act="rest" data-eid="${esc(x.eid)}" data-on="1">${esc(L.pause)}</button>`;
+      const stay = `<button class="btn ghost" data-act="rest-ask" data-eid="">${esc(soon ? L.lvNo : L.rsNo(pl))}</button>`;
+      const text = soon ? L.rsSoon(pl) : L.rsQ(x.eta_min, x.position, pl);
+      return `<div class="leaveq"><b>${esc(L.rsH(pl))}</b><p>${esc(text)}</p>
+        <div class="acts">${soon ? pause + stay : stay + pause}</div></div>` + offer;
+    }
+    return `<div class="acts"><button class="btn ghost small" data-act="${limited ? 'rest-ask' : 'rest'}" data-eid="${esc(x.eid)}" data-on="1">${esc(L.pause)}</button></div>` + offer;
+  }
+  if (x.state === 'resting') {
+    const until = (v.breaks || {})[x.eid];
+    const soon = until && until - (Date.now() / 1000 + skew) < 120;
+    return (until ? `<div class="brk${soon ? ' soon' : ''}"><b>${esc(L.brkUntil(hhmm(until)))}</b><span>${esc(L.brkWhy(pl))}</span></div>` : '') + `<div class="acts">
       <button class="btn wide" data-act="rest" data-eid="${esc(x.eid)}" data-on="">${esc(L.back)}</button>
       <button class="btn ghost" data-act="leave" data-eid="${esc(x.eid)}" data-on="1">${esc(L.leave)}</button></div>`;
-  if (x.state === 'withdrawn') return `<div class="acts">
-      <button class="btn wide" data-act="leave" data-eid="${esc(x.eid)}" data-on="">${esc(L.stay)}</button></div>`;
+  }
+  if (x.state === 'withdrawn') {
+    const lost = (v.break_out || []).includes(x.eid);
+    return (lost ? `<div class="brk"><b>${esc(L.brkLostH)}</b><span>${esc(L.brkLost(pl))}</span></div>` : '') + `<div class="acts">
+      <button class="btn wide" data-act="leave" data-eid="${esc(x.eid)}" data-on="">${esc(lost ? (limited ? L.brkBack : L.back) : L.stay)}</button></div>`;
+  }
   return offer;
 }
 
@@ -1153,22 +1427,42 @@ function claims() {
   if (!v) return '';
   // a challenge waiting for this side's answer comes first: it expires
   const inc = (v.challenges || []).map(x => x.mine).filter(c => c && c.incoming && c.state === 'open');
-  return inc.map(c => `<div class="ask">
+  return unconfirmedCard(v) + inc.map(c => `<div class="ask">
     <div class="micro">⚔️ ${esc(L.chH)}</div>
     <div class="sc" style="font-size:22px">${esc(L.chInBy(nice(c.other)))}</div>
     <div>${esc(L.chInQ)}</div>
     <div class="row">
       <button class="btn" data-act="ch-answer" data-id="${c.id}" data-yes="1">${esc(L.chYes)}</button>
       <button class="btn no" data-act="ch-answer" data-id="${c.id}" data-yes="">${esc(L.chNo)}</button>
-    </div></div>`).join('') + (v.confirm || []).map(c => `<div class="ask">
-    <div class="micro">${esc(c.fix ? L.fixBy(nice(c.by)) : L.claimBy(nice(c.by)))}</div>
-    <div class="sc">${scoreLine(c.games)}</div>
-    ${c.fix ? `<div class="micro">${esc(L.fixWas(scoreLine(c.was)))}</div>` : ''}
-    <div>${esc(c.fix ? L.fixQ(c.sets[0] > c.sets[1], c.sets[0], c.sets[1]) : L.claimQ(c.sets[0] > c.sets[1], c.sets[0], c.sets[1]))}</div>
-    <div class="row">
+    </div></div>`).join('') + (v.confirm || []).map(c => {
+    if (c.fix) {
+      // a correction asked for: what it would become, said as an outcome
+      // for this side, and what is entered now, underneath
+      const fpl = myPair(), was = setsOf(c.was || []);
+      return `<div class="ask verdict-card${c.sets[0] > c.sets[1] ? '' : ' lost'}">
+    <div class="micro">${esc(L.fxBy(nice(c.by)))}</div>
+    <div class="sc">${wlc(L.fxNow(c.sets[0] > c.sets[1], scoreLine(c.games), fpl))}</div>
+    <div class="note">${esc(L.fxWas(was[0] > was[1], scoreLine(c.was || []), fpl, c.done_ts ? hhmm(c.done_ts) : ''))}</div>
+    <div class="stack">
       <button class="btn" data-act="confirm" data-id="${c.id}" data-yes="1">${esc(L.yes)}</button>
-      <button class="btn no" data-act="confirm" data-id="${c.id}" data-yes="">${esc(L.no)}</button>
-    </div></div>`).join('');
+      <button class="btn no" data-act="confirm" data-id="${c.id}" data-yes="">${esc(L.cNo)}</button>
+    </div></div>`;
+    }
+    // the other side's result, said as what it means for this side — lost
+    // or won — so the side it went against cannot miss it, with the one-tap
+    // yes and an obvious way to say it is wrong
+    const x = playingNow(), e = x && (S.entrants || []).find(z => z.id === x.eid);
+    const pl = !!e && e.player_ids.length > 1, by = nice(c.by), won = c.sets[0] > c.sets[1];
+    return `<div class="ask verdict-card${won ? '' : ' lost'}">
+    <div class="micro">${esc(L.cBy(by, / & /.test(by)))}</div>
+    <div class="sc">${wlc((won ? L.cWon : L.cLost)(c.sets[0], c.sets[1], pl))}</div>
+    ${isSets(c.games) ? '' : `<div class="micro">${esc(scoreLine(c.games))}</div>`}
+    ${c.counts_at ? `<div class="note">${esc(L.cAt(hhmm(c.counts_at), pl))}</div>` : ''}
+    <div class="stack">
+      <button class="btn" data-act="confirm" data-id="${c.id}" data-yes="1">${esc(L.yes)}</button>
+      <button class="btn no" data-act="confirm" data-id="${c.id}" data-yes="">${esc(won ? L.cNo : L.cNoWon(pl))}</button>
+    </div></div>`;
+  }).join('');
 }
 
 /* A result that just landed is a moment, not a screen: six seconds, then
@@ -1523,6 +1817,63 @@ function resultsSection() {
 /* Fordern (plan 2): your challenge, if there is one, and otherwise who you
    could challenge — folded, a tap away. Only in an open-play cup that
    takes challenges; the server says which (App.challenge_view). */
+/* "lisa", "lang", "lisa l", "dana" all find "Lisa Lang & Dana Dorn":
+   every word typed starts a word of the name, accents and case aside */
+const fold = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function chHit(name, q) {
+  const ws = fold(name).split(/[^a-z0-9ß]+/).filter(Boolean);
+  return fold(q).split(/\s+/).filter(Boolean).every(w => ws.some(x => x.startsWith(w)));
+}
+/* A verdict headline with its won / lost word in colour (green / red) */
+const WL = /\b(gewonnen|gewinnt|gewinnst|won|win|verloren|verliert|verlierst|lost|lose)\b/g;
+const wlc = t => esc(t).replace(WL, w => `<span class="${/^(gew|w)/.test(w) ? 'v-won' : 'v-lost'}">${w}</span>`);
+/* Fordern over the whole screen, as the referee has it (#68): your side
+   fixed on the left, the opponent's slot on the right, every team of the
+   cup in a grid, the ones you can't pick greyed with why, and one button. */
+let chs = null;                          // { eid, pick, q }
+function openChs(eid) {
+  chs = { eid, pick: null, q: '' };
+  const el = document.createElement('div');
+  el.id = 'chs'; el.className = 'chs';
+  el.innerHTML = `<div class="chs-in" role="dialog" aria-modal="true" aria-labelledby="chs-t">
+    <div class="chs-head"><b id="chs-t">${esc(L.chH)}</b><button class="link" data-act="chs-close">${esc(L.chClose)}</button></div>
+    <div class="chs-top"><div class="slots"></div>
+      <label class="chq"><input type="search" id="chs-q" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></label></div>
+    <div class="chs-body"><div class="chs-grid"></div></div>
+    <div class="chs-foot"></div></div>`;
+  el.querySelector('#chs-q').addEventListener('input', e => { if (chs) { chs.q = e.target.value; drawChs(); } });
+  document.body.appendChild(el);
+  document.body.classList.add('chs-open');
+  drawChs();
+}
+function closeChs() {
+  chs = null;
+  const el = $('chs'); if (el) el.remove();
+  document.body.classList.remove('chs-open');
+}
+function drawChs() {
+  const el = $('chs');
+  if (!chs || !el) return;
+  const x = ((PV() || {}).challenges || []).find(c => c.eid === chs.eid);
+  if (!x || x.mine || !x.teams) return closeChs();
+  const me = (S.entrants || []).find(e => e.id === chs.eid);
+  const pl = !!me && me.player_ids.length > 1;
+  const pick = x.teams.find(t => t.eid === chs.pick && !t.why);
+  if (!pick) chs.pick = null;
+  el.querySelector('#chs-q').placeholder = pl ? L.chFindT : L.chFindP;
+  el.querySelector('.slots').innerHTML = `<div class="slot on"><span class="lbl">${esc(pl ? L.chUs : L.chMe)}</span><b>${esc(nice(me ? me.name : ''))}</b></div>
+    <span class="vs">vs</span>
+    <button class="slot${pick ? ' on' : ' next'}" data-act="chs-clear"><span class="lbl">${esc(L.chThem)}</span><b>${esc(pick ? nice(pick.name) : L.chTap(pl))}</b>${pick ? '<i aria-hidden="true">×</i>' : ''}</button>`;
+  const teams = x.teams.slice().sort((a, b) => nice(a.name).localeCompare(nice(b.name), 'de')).filter(t => chHit(t.name, chs.q));
+  el.querySelector('.chs-grid').innerHTML = teams.map(t => {
+    const on = t.eid === chs.pick;
+    return `<button class="team${on ? ' on' : ''}" data-act="chs-team" data-to="${esc(t.eid)}"${t.why ? ' disabled' : ''}>
+      <b>${esc(nice(t.name))}</b>${t.why ? `<span>${esc(L.chWhy[t.why](pl))}</span>` : ''}</button>`;
+  }).join('') || `<p class="note">${esc(L.chNone)}</p>`;
+  el.querySelector('.chs-foot').innerHTML = `<button class="btn red wide${pick ? '' : ' off'}" data-act="chs-go"${pick ? '' : ' disabled'}>${
+    esc(pick ? L.chSend(nice(me ? me.name : ''), nice(pick.name), pl) : L.chPickOne(pl))}${pick ? ' <span class="ar">→</span>' : ''}</button>
+    <p class="note">${esc(L.chKeep(pl))}</p>`;
+}
 function challengeBlock() {
   const v = PV();
   const xs = (v && v.challenges) || [];
@@ -1536,18 +1887,61 @@ function challengeBlock() {
       return title + `<div class="acts"><p class="note">⚔️ ${esc(line)}</p>${c.state === 'on' ? ''
         : `<button class="btn ghost small" data-act="ch-off" data-id="${c.id}">${esc(L.chOff)}</button>`}</div>`;
     }
+    if (!c && x.next) {
+      // shown as the next match: that one first (server.App._shown_next)
+      const me = (S.entrants || []).find(e => e.id === x.eid);
+      return `<p class="note chnext">${esc(L.chNext(!!me && me.player_ids.length > 1))}</p>`;
+    }
     if (c || !x.targets.length) return '';
-    const open = ui.chOpen === x.eid;
-    return `<details class="fold"${open ? ' open' : ''} data-ch="${esc(x.eid)}"><summary>${title}</summary>
-      <p class="note">${esc(L.chNote)}</p><div class="list">${x.targets.map(t =>
-        `<div class="res"><span><span class="w">${esc(nice(t.name))}</span></span>
-          <button class="btn ghost small" data-act="ch-to" data-to="${esc(t.eid)}">${esc(L.chGo)}</button></div>`).join('')}</div></details>`;
+    // one button; the picker opens over the page (the referee's design, #68)
+    return `<button class="chgo2" data-act="chs-open" data-eid="${esc(x.eid)}"><span class="chb">${esc(L.chH)}${xs.length > 1 ? ` <em>${esc(x.cup)}</em>` : ''}</span></button>`;
   }).join('');
+}
+
+/* Their results tonight, newest first, each with "Stimmt nicht?" while it
+   can be corrected — all evening (play.correctable). A result that counted
+   on the clock, without their side saying anything, says so. */
+function myGames() {
+  const v = PV();
+  const xs = (v && v.mine_results) || [];
+  if (!xs.length) return '';
+  const pl = myPair();
+  const w = xs.filter(r => r.won).length;
+  return head(L.mH, `${w}:${xs.length - w}`) + `<div class="list mine">${xs.map(r => {
+    const meta = [multiCup() ? r.cup : '', r.walkover ? L.walkover : '', r.unconfirmed ? L.mUnconf(pl) : ''].filter(Boolean).join(' · ');
+    const act = r.fix_sent
+      ? `<span class="fx">${esc(L.mFix(scoreLine(r.fix_sent.games)))} · <button class="link" data-act="withdraw" data-id="${esc(r.fix_sent.id)}">${esc(L.withdraw)}</button></span>`
+      : r.appeal ? `<button class="link" data-act="appeal" data-m="${esc(r.match_id)}">${esc(L.mAppeal)}</button>` : '';
+    return `<div class="res${r.unconfirmed ? ' unconf' : ''}"><span><span class="w">${esc(L.mVs(nice(r.opponent)))}</span>
+      ${meta ? `<span class="meta">${esc(meta)}</span>` : ''}${act ? `<span class="ap">${act}</span>` : ''}</span>
+      <span class="s"><span class="wl${r.won ? ' won' : ''}">${esc(r.won ? L.w : L.l)}</span> ${r.walkover ? '' : esc(scoreLine(r.games).replace(/ · /g, ' '))}</span></div>`;
+  }).join('')}</div>`;
+}
+const myPair = () => { const e = myEntrants()[0]; return !!e && (e.player_ids || []).length > 1; };
+const SEEN_KEY = () => 'ttt_unconf_' + ((S && S.event && S.event.id) || '');
+/* A result that counted against them without their side ever answering:
+   pinned at the top until they say it is right, or open the correction. */
+function unconfirmedCard(v) {
+  const seen = store.get(SEEN_KEY()) || [];
+  // a correction the other side asked for on it says more: that card alone
+  const asked = new Set(((v && v.confirm) || []).filter(c => c.fix).map(c => c.match_id));
+  const r = ((v && v.mine_results) || []).find(x => x.unconfirmed && !x.won && x.appeal && !x.fix_sent
+    && !asked.has(x.match_id) && !seen.includes(x.match_id));
+  if (!r) return '';
+  const pl = myPair();
+  return `<div class="ask verdict-card lost">
+    <div class="micro">${esc(L.pH(pl))}</div>
+    <div class="sc">${wlc(L.pLost(nice(r.opponent), scoreLine(r.games), pl))}</div>
+    <div class="stack">
+      <button class="btn" data-act="unconf-ok" data-m="${esc(r.match_id)}">${esc(L.pOk)}</button>
+      <button class="btn no" data-act="appeal" data-m="${esc(r.match_id)}">${esc(L.pNo)}</button>
+    </div></div>`;
 }
 
 function evening() {
   if (SHELL !== 'tg' || !V) return '';
-  const ms = V.matches || [], up = V.upcoming || [];
+  // their results are in myGames (with the appeal); this keeps what is left to play
+  const ms = V.mine_results ? [] : (V.matches || []), up = V.upcoming || [];
   if (!ms.length && !up.length) return '';
   const w = ms.filter(m => m.won).length;
   const shown = ui.eveAll || ms.length <= LIST_ROWS ? ms : ms.slice(-LIST_ROWS);
@@ -1641,19 +2035,26 @@ function openCup(c) {
 const playingNow = () => tonight().find(x => x.state === 'playing');
 function openPad(fix) {
   if (fix) {
-    const f = (PV() || {}).fixable;
-    if (!f) return;
+    // a correction to one of their results tonight (Deine Spiele)
+    const r = ((PV() || {}).mine_results || []).find(x => x.match_id === fix && x.appeal);
+    if (!r) return;
+    const f = { match_id: r.match_id, opponent: r.opponent, games: r.games, bo: r.bo, need: r.need, pts: r.pts, sets: r.sets };
     const games = Array.from({ length: f.bo }, (_, i) => f.games[i] ? f.games[i].map(String) : ['', '']);
+    const rm = (S.recent || []).find(m => m.id === f.match_id), ids = myIds();
+    const e = rm && (S.entrants || []).find(z => ids.has(z.id) && [rm.entrant_a, rm.entrant_b].includes(z.id)) || myEntrants()[0] || null;
     ui.pad = { fix: f.match_id, games: isSets(f.games) ? games.map(() => ['', '']) : games,
                opp: f.opponent, need: f.need, bo: f.bo, pts: f.pts,
-               best: L.bestOf(f.bo, f.pts), sets: !!f.sets };
+               best: L.bestOf(f.bo, f.pts), sets: !!f.sets, step: 'who',
+               me: e ? e.name : '', pair: !!e && e.player_ids.length > 1, table: '' };
   } else {
     const x = playingNow();
     if (!x) return;
+    const e = (S && S.entrants || []).find(z => z.id === x.eid);
     ui.pad = { games: Array.from({ length: x.bo || 3 }, () => ['', '']), opp: x.opponent, need: x.need || 2, bo: x.bo || 3, pts: x.pts || 11, best: x.best_of,
-               // a cup that asks for sets: the possible results are the
-               // whole pad, one tap each; points stay a link away
-               sets: !!x.sets };
+               // a cup that asks for sets: three steps — who won, the
+               // losers' sets, one sentence to check — points a link away
+               sets: !!x.sets, step: 'who', me: e ? e.name : '', pair: !!e && e.player_ids.length > 1,
+               table: x.table_no ? L.table1(x.table_no) : x.table || '' };
   }
   renderPad();
   $('scrim').classList.add('on');
@@ -1703,14 +2104,37 @@ function renderPad() {
   const p = ui.pad;
   if (!p) return;
   if (p.sets && !p.points) {
-    $('pad').innerHTML = `<div class="grab"></div><h3>${esc(p.fix ? L.fixH : L.result)}</h3>
-      <p class="note">${esc([(LANG === 'de' ? 'gegen ' : 'against ') + nice(p.opp), p.best].filter(Boolean).join(' · '))}</p>
-      <div class="sets" style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:14px 0">
-        ${setResults(p.need).map(([w, l]) => `<button class="btn${w > l ? ' red' : ''} wide" data-act="pad-sets" data-w="${w}" data-l="${l}"
-          aria-label="${esc(w > l ? L.youWin(w, l) : L.youLose(w, l))}">${w}:${l}</button>`).join('')}
-      </div>
-      <p class="hint">${esc(L.setsNote)} <button class="link" data-act="pad-points">${esc(L.addPoints)}</button></p>
-      <p class="hint">${esc(p.fix ? L.fixNote(nice(p.opp)) : (PV() || {}).auto_min ? L.padNoteAuto(nice(p.opp), PV().auto_min) : L.padNote(nice(p.opp)))}</p>`;
+    // three steps, each one question with big answers: who won (by name, so
+    // nobody has to work out which side "2:1" is), the losers' sets, then
+    // one sentence to check before anything is sent
+    const me = nice(p.me) || L.you, opp = nice(p.opp);
+    const oppPair = / & /.test(opp);
+    const steps = ['who', 'sets', 'check'];
+    const bar = `<div class="steps">${steps.map((k, i) => `<i class="${i <= steps.indexOf(p.step) ? 'on' : ''}"></i>`).join('')}</div>`;
+    const kick = t => `<p class="kick">${esc(t)}</p>`;
+    let body = '';
+    if (p.step === 'who') {
+      body = kick(p.fix ? L.fixH : L.rTable(p.table, p.bo)) + `<h3>${esc(L.rWho)}</h3>
+        <div class="big2">
+          <button class="pick" data-act="pad-who" data-won="1"><b>${esc(me)}</b><small>${esc(L.rYou(p.pair))}</small></button>
+          <button class="pick" data-act="pad-who" data-won=""><b>${esc(opp)}</b></button></div>
+        <p class="hint"><button class="link" data-act="pad-cancel">${esc(L.rCancel)}</button></p>`;
+    } else if (p.step === 'sets') {
+      const [w, l] = p.won ? [me, opp] : [opp, me];
+      body = kick(L.rWon(w, p.won ? p.pair : oppPair)) + `<h3>${esc(L.rLost(l))}</h3>
+        <div class="big2 row">${Array.from({ length: p.need }, (_, k) => `<button class="pick" data-act="pad-lost" data-n="${k}">
+          <b class="n">${k}</b><small>${p.need}:${k}</small></button>`).join('')}</div>
+        <p class="hint"><button class="link" data-act="pad-points">${esc(L.addPoints)}</button> · <button class="link" data-act="pad-back">${esc(L.rBack)}</button></p>`;
+    } else {
+      const [w, l] = p.won ? [me, opp] : [opp, me];
+      const auto = (PV() || {}).auto_min;
+      body = kick(L.rCheck) + `<p class="sentence"><em>${esc(w)}</em> ${esc(L.rWins(p.won ? p.pair : oppPair))}
+          <em class="sc2">${p.need}:${p.lost}</em> ${esc(L.rAgainst)} ${esc(l)}</p>
+        <p class="note">${esc(p.fix ? L.fixNote(opp) : auto ? L.rNoteAuto(opp, auto, oppPair) : L.rNote(opp, oppPair))}</p>
+        <div class="stack"><button class="btn red" data-act="pad-send-sets">${esc(L.rSend)}</button>
+          <button class="btn ghost" data-act="pad-back">${esc(L.rBack)}</button></div>`;
+    }
+    $('pad').innerHTML = `<div class="grab"></div>${bar}${body}`;
     return;
   }
   const st = padState();
@@ -1808,7 +2232,11 @@ function savedRegs() {
    check in. And, as a name is typed, who is expected under it. */
 async function ciLookup(qq) {
   if (!IO.playerAct || !P || !(P.checkin || []).length) return;
-  const repaint = () => { if ($('picker').classList.contains('on')) $('names').innerHTML = pickerRows($('find').value); };
+  const repaint = () => {
+    if (!$('picker').classList.contains('on')) return;
+    if (ui.ciMode) return updateCheckin();
+    $('names').innerHTML = pickerRows($('find').value);
+  };
   if (qq == null) {
     const tokens = savedRegs().map(x => x.token);
     if (!tokens.length) return;
@@ -1820,7 +2248,8 @@ async function ciLookup(qq) {
   if (qq.length < 2) return;
   ciLookup.t = setTimeout(async () => {
     const r = await IO.playerAct(null, 'find', { q: qq }).catch(() => null);
-    if (r && r.ok && $('find').value.trim().toLowerCase() === qq) { ui.ciQ = qq; ui.ciFound = r.body.found || []; repaint(); }
+    const now = ui.ciMode ? (ui.ciName || '').trim().toLowerCase() : $('find').value.trim().toLowerCase();
+    if (r && r.ok && now === qq) { ui.ciQ = qq; ui.ciFound = r.body.found || []; repaint(); }
   }, 200);
 }
 
@@ -1862,7 +2291,7 @@ async function checkin(data) {
       // on the list, waiting for a partner, or in already from the desk
       toast(c.waiting ? L.ciWaiting : c.waitlist ? (c.desk ? L.wlDesk : toastText('waitlist')) : L.ciAlready);
       ui.ciMine = { ...(ui.ciMine || {}), [data.token || '']: 'confirmed' };
-      $('names').innerHTML = pickerRows($('find').value);
+      if (ui.ciMode) { ui.ciPick = null; renderCheckin(); } else $('names').innerHTML = pickerRows($('find').value);
       return;
     }
     me = { event: (S.event || {}).id || '', player: r.body.player_id, key: r.body.key };
@@ -1874,7 +2303,128 @@ async function checkin(data) {
     scrollTo({ top: 0 });
   } finally { busy = false; }
 }
+/* ------------------------------------------------------------ check-in after the scan
+
+   Opens by itself the first time a phone arrives from the poster and is
+   nobody yet (round 2), and from the pill after that. Name first: most
+   people coming in signed up ahead, so the first thing is one field that
+   finds their entry in any cup — one tap. Whoever is not found goes on to
+   the walk-in form (the cup, the name or two names, one button), their
+   name carried over; the form still finds an entry as a name is typed.
+   Somebody already here turns up as a card too. */
+function ciCups() { return (P && P.checkin) || []; }
+function ciCupSel() {
+  const cups = ciCups();
+  return cups.find(c => c.id === ui.ciCup) || (cups.length === 1 ? cups[0] : null);
+}
+/* Whether there is anybody to find: somebody signed up ahead and not in
+   yet, in the cups this phone is checking into. On an evening nobody
+   signed up for, searching would only be a step in the way. */
+function ciSearching() {
+  const cup = ciCupSel();
+  return (ui.ciLock && cup ? [cup] : ciCups()).some(c => c.expecting) || savedRegs().length > 0;
+}
+function openCheckin() {
+  if (!ciCups().length) return openPicker();
+  ui.ciMode = true; ui.ciPick = null;
+  ui.ciStep = ciSearching() ? 'find' : 'new';
+  $('picker').classList.add('ci2');
+  renderCheckin();
+  $('scrim').classList.add('on');
+  $('picker').classList.add('on');
+  ciLookup();
+}
+function renderCheckin() {
+  const cup = ciCupSel(), cups = ciCups();
+  const kick = `<p class="kick">${esc(L.c2Kick)}</p>`;
+  const watch = `<button class="link" data-act="ci-close">${esc(L.c2Watch)}</button>`;
+  if (ui.ciStep !== 'new') {
+    $('names').innerHTML = kick + `<h3>${esc(L.c2FindH)}</h3>
+      <input class="c2in" id="c2-name" data-ui="c2-name" value="${esc(ui.ciName || '')}" placeholder="${esc(L.c2NameP)}" autocomplete="name" autocapitalize="words" enterkeyhint="search" aria-describedby="c2-hint">
+      <p class="c2hint" id="c2-hint"></p>
+      <div id="c2-hits"></div>
+      <button class="btn red c2go" id="c2-go" data-act="ci-go"></button>
+      <button class="btn ghost c2go" id="c2-new" data-act="ci-new"></button>
+      <div class="c2links end">${watch}</div>`;
+    return updateCheckin();
+  }
+  const foot = ciSearching() ? `<div class="c2links"><button class="link" data-act="ci-find">${esc(L.c2Back)}</button>${watch}</div>`
+    : `<div class="c2links end">${watch}</div>`;
+  if (!cup) {
+    $('names').innerHTML = kick + `<h3>${esc(L.c2Where)}</h3><div class="c2cups">${cups.map(c =>
+      `<button class="c2card" data-act="ci-cup2" data-cup="${esc(c.id)}"><b>${esc(c.name)}</b>${c.full ? `<span>${esc(L.c2Full)}</span>` : ''}</button>`).join('')}</div>` + foot;
+    return;
+  }
+  const pair = cup.entry === 'pair', seek = pair && ui.ciKind === 'seeking';
+  $('names').innerHTML = kick + `<h3>${esc(cup.name)}${cups.length > 1 && !ui.ciLock
+      ? ` <button class="link c2chg" data-act="ci-cup2" data-cup="">${esc(L.c2Change)}</button>` : ''}</h3>
+    <label class="c2l" for="c2-name">${esc(L.c2Name)}</label>
+    <input class="c2in" id="c2-name" data-ui="c2-name" value="${esc(ui.ciName || '')}" placeholder="${esc(L.c2NameP)}" autocomplete="name" autocapitalize="words" enterkeyhint="next">
+    <div id="c2-hits"></div>
+    <div id="c2-more">${pair ? `
+      <label class="c2l" for="c2-mate"${seek ? ' hidden' : ''}>${esc(L.c2Mate)}</label>
+      <input class="c2in" id="c2-mate" data-ui="c2-mate" value="${esc(ui.ciPartner || '')}" placeholder="${esc(L.c2MateP)}" autocapitalize="words"${seek ? ' hidden' : ''}>
+      <button class="c2chk${seek ? ' on' : ''}" data-act="ci-seek"><i></i>${esc(L.c2Seek)}</button>
+      ${seek ? `<p class="note">${esc(L.c2SeekNote)}</p>` : ''}` : ''}</div>
+    <button class="btn red c2go" id="c2-go" data-act="ci-go"></button>` + foot;
+  updateCheckin();
+}
+/* What typing changes without redrawing the fields: the cards that match,
+   and what the buttons say and whether they can be pressed. Searching
+   looks in every cup this phone can check into (only the poster's, when it
+   named one); the walk-in form only in the cup it is for. */
+function updateCheckin() {
+  if (!ui.ciMode || !$('c2-go')) return;
+  const find = ui.ciStep !== 'new', cup = ciCupSel();
+  if (!find && !cup) return;
+  const scope = find ? (ui.ciLock && cup ? [cup] : ciCups()) : [cup];
+  const names = new Set(scope.map(c => c.name)), ids = new Set(scope.map(c => c.id));
+  const where = n => find && scope.length > 1 && n ? ' · ' + n : '';
+  const qq = (ui.ciName || '').trim().toLowerCase();
+  const mine = savedRegs().filter(x => ['pending', 'prewait', 'lapsed'].includes((ui.ciMine || {})[x.token]) && (!x.cup || names.has(x.cup)));
+  const found = qq.length >= 2 && ui.ciQ === qq ? (ui.ciFound || []).filter(r => names.has(r.cup)) : [];
+  const here = qq.length >= 2 ? (S.players || []).filter(p => p.name.toLowerCase().startsWith(qq.split(/\s+/)[0]) &&
+      (S.entrants || []).some(e => ids.has(e.cup_id) && e.player_ids.includes(p.id))).slice(0, 3) : [];
+  const card = (key, top, name, sel) => `<button class="c2card${sel ? ' on' : ''}" data-act="ci-hit" data-k="${esc(key)}" data-two="${/ & /.test(name) ? 1 : ''}"><span>${esc(top)}</span><b>${esc(name)}</b></button>`;
+  const pk = ui.ciPick;
+  $('c2-hits').innerHTML = mine.map(x => card('t:' + x.token, L.c2OnPhone + where(x.cup), x.name, pk === 't:' + x.token)).join('')
+    + found.map(r => card('r:' + r.id, (r.listed ? L.c2Listed : L.c2Signed) + where(r.cup), r.name, pk === 'r:' + r.id)).join('')
+    + here.map(p => {
+      const e = (S.entrants || []).find(e => ids.has(e.cup_id) && e.player_ids.includes(p.id));
+      return card('p:' + p.id, L.c2Here + where(e && cupName(e.cup_id)), nice(e ? e.name : p.name), pk === 'p:' + p.id);
+    }).join('');
+  const go = $('c2-go');
+  const picked = pk && document.querySelector(`#c2-hits [data-k="${CSS.escape(pk)}"]`);
+  const usLabel = () => pk.startsWith('p:') ? L.c2MeHere : picked && picked.dataset.two ? L.c2UsPair : L.c2UsOne;
+  if (find) {
+    // looked up and nobody by that name: the walk-in is the way on
+    const none = qq.length >= 2 && ui.ciQ === qq && !mine.length && !found.length && !here.length;
+    const hits = mine.length + found.length + here.length;
+    $('c2-hint').textContent = none ? L.c2None((ui.ciName || '').trim()) : hits && !pk ? L.c2TapHit
+      : hits ? '' : L.c2FindHint;
+    go.hidden = !pk;
+    if (pk) go.textContent = usLabel();
+    const nw = $('c2-new');
+    nw.hidden = !!pk;
+    nw.className = 'btn c2go ' + (none ? 'red' : 'ghost');
+    nw.textContent = none ? L.c2NewGo : L.c2New;
+    return;
+  }
+  const pair = cup.entry === 'pair', seek = pair && ui.ciKind === 'seeking';
+  const more = $('c2-more');
+  if (more) more.hidden = !!pk;
+  const whole = n => n.trim().split(/\s+/).length > 1;
+  if (pk) {
+    go.textContent = usLabel();
+    go.disabled = false;
+  } else {
+    go.textContent = seek ? L.c2GoSeek : pair ? L.c2GoPair : L.c2GoOne;
+    go.disabled = !(whole(ui.ciName || '') && (!pair || seek || whole(ui.ciPartner || '')));
+  }
+}
 function openPicker() {
+  ui.ciMode = false;
+  $('picker').classList.remove('ci2');
   if (SHELL === 'web' && IO.player && !P) IO.player(null).then(r => { if (r.ok) { P = r.body; $('names').innerHTML = pickerRows($('find').value); } }).catch(() => { });
   $('find').value = '';
   $('find').placeholder = L.find;
@@ -1885,7 +2435,7 @@ function openPicker() {
   $('picker').classList.add('on');
   ciLookup();
 }
-function closePicker() { $('scrim').classList.remove('on'); $('picker').classList.remove('on'); }
+function closePicker() { $('scrim').classList.remove('on'); $('picker').classList.remove('on'); ui.ciMode = false; }
 
 /* Choosing a name is a focus pull: the room goes soft, the hero comes in. */
 function pick(pid, row) {
@@ -1948,7 +2498,8 @@ function render(entering) {
   const pill = $('pill');
   pill.hidden = SHELL !== 'web' || known() || listed;
   if (!pill.hidden) put(pill, `<b>${esc(L.pillQ)}</b><span>${esc(P && (P.checkin || []).length ? L.pillCi : L.pillA)}</span>`);
-  put($('mine'), guide() + signup() + joinable() + challengeBlock() + evening());
+  drawChs();
+  put($('mine'), intro() + guide() + signup() + joinable() + challengeBlock() + myGames() + evening());
   renderRoom();
   put($('tail'), howLink() + orga() + settings());
   if (ui.pad && !ui.pad.fix && !playingNow()) closePad();          // the referee got there first
@@ -2022,6 +2573,8 @@ document.addEventListener('input', e => {
   if (e.target.id === 'res-q') { ui.q = e.target.value; return renderRoom(); }
   if (e.target.id === 'find') { $('names').innerHTML = pickerRows(e.target.value); ciLookup(e.target.value.trim().toLowerCase()); return; }
   if (k === 'ci-name') { ui.ciName = e.target.value; return; }
+  if (k === 'c2-name') { ui.ciName = e.target.value; ui.ciPick = null; updateCheckin(); ciLookup(e.target.value.trim().toLowerCase()); return; }
+  if (k === 'c2-mate') { ui.ciPartner = e.target.value; updateCheckin(); return; }
   if (k === 'ci-partner') { ui.ciPartner = e.target.value; return; }
   if (k === 'name') ui.name = e.target.value;
   else if (k === 'partner') ui.partner[e.target.dataset.cup] = e.target.value;
@@ -2048,7 +2601,7 @@ document.addEventListener('input', e => {
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]');
   if (!b) {
-    if (e.target.id === 'scrim') { closePicker(); closePad(); }
+    if (e.target.id === 'scrim') { if (ui.ciMode) store.set(CI_SEEN(), 1); closePicker(); closePad(); }
     return;
   }
   const a = b.dataset.act, d = b.dataset;
@@ -2061,6 +2614,34 @@ document.addEventListener('click', async e => {
   if (a === 'pick') return pick(d.p, b);
   if (a === 'not-me') return forget();
   if (a === 'ci-cup') { ui.ciCup = d.cup; ui.ciLock = false; $('names').innerHTML = pickerRows($('find').value); return; }
+  if (a === 'ci-cup2') {
+    ui.ciCup = d.cup; ui.ciLock = false; ui.ciPick = null; buzz('light'); renderCheckin();
+    // the name came over from searching: on to the partner
+    const f = $((ui.ciName || '').trim().split(/\s+/).length > 1 ? 'c2-mate' : 'c2-name');
+    if (d.cup && f && !f.hidden) f.focus();
+    return;
+  }
+  if (a === 'ci-seek') { ui.ciKind = ui.ciKind === 'seeking' ? 'pair' : 'seeking'; return renderCheckin(); }
+  if (a === 'ci-hit') { ui.ciPick = ui.ciPick === d.k ? null : d.k; buzz('light'); return updateCheckin(); }
+  if (a === 'ci-here') return openPicker();
+  if (a === 'ci-close') { store.set(CI_SEEN(), 1); return closePicker(); }
+  if (a === 'ci-new' || a === 'ci-find') {
+    // on to the walk-in form with the name typed so far, or back to searching
+    ui.ciStep = a === 'ci-new' ? 'new' : 'find'; ui.ciPick = null; buzz('light'); renderCheckin();
+    const f = $(a === 'ci-new' && ciCupSel() && (ui.ciName || '').trim().split(/\s+/).length > 1 ? 'c2-mate' : 'c2-name');
+    if (f && !f.hidden) f.focus();
+    return;
+  }
+  if (a === 'ci-go') {
+    const pk = ui.ciPick;
+    if (pk && pk.startsWith('t:')) return void checkin({ token: pk.slice(2) });
+    if (pk && pk.startsWith('r:')) return void checkin({ registration_id: pk.slice(2) });
+    if (pk && pk.startsWith('p:')) return pick(pk.slice(2));
+    const cup = ciCupSel();
+    if (!cup) return;
+    const pair = cup.entry === 'pair', kind = pair ? (ui.ciKind === 'seeking' ? 'seeking' : 'pair') : 'single';
+    return void checkin({ cup_id: cup.id, kind, name: (ui.ciName || '').trim(), partner_name: kind === 'pair' ? (ui.ciPartner || '').trim() : '' });
+  }
   if (a === 'checkin-reg') return void checkin({ registration_id: d.id });
   if (a === 'checkin-mine') return void checkin({ token: d.token });
   if (a === 'ci-kind') { ui.ciKind = d.kind; $('names').innerHTML = pickerRows($('find').value); return; }
@@ -2074,13 +2655,28 @@ document.addEventListener('click', async e => {
     }
     return void checkin({ cup_id: d.cup, kind, name, partner_name: kind === 'pair' ? partner : '' });
   }
+  if (a === 'intro-ok') { store.set(INTRO_KEY(), { ...(store.get(INTRO_KEY()) || {}), done: true }); return render(); }
   if (a === 'guide-ok') { ui.guide = false; store.set(GUIDE_KEY(), [...new Set([...(guideSeen() || []), ...guideSteps().map(([k]) => k)])]); return render(); }
   if (a === 'guide-open') { ui.guide = true; render(); const g = $('guide'); if (g) g.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'center' }); return; }
   if (a === 'push-on') return void pushOn();
   if (a === 'push-off') return void pushOff();
   if (a === 'no-show') { if (!(await ask(L.noShowQ(d.opp)))) return; return void act('no_show', {}); }
   if (a === 'kind') { ui.kind[d.cup] = d.k; buzz('light'); return render(); }
+  if (a === 'appeal') { buzz('light'); return openPad(d.m); }
+  if (a === 'unconf-ok') { store.set(SEEN_KEY(), [...new Set([...(store.get(SEEN_KEY()) || []), d.m])]); return render(); }
   if (a === 'ch-to') return void act('challenge', { to: d.to });
+  if (a === 'snooze') { store.set('ttt_snooze_' + d.m, Date.now() / 1000 + SNOOZE); return render(); }
+  if (a === 'np-ask') { ui.npAsk = d.m || null; return render(); }
+  if (a === 'not-played') { ui.npAsk = null; return void act('not_played', {}); }
+  if (a === 'tf-ask') { ui.tfAsk = d.t ? +d.t : null; return render(); }
+  if (a === 'table-free') { ui.tfAsk = null; return void act('table_free', { table: +d.t }); }
+  if (a === 'leave-ask') { ui.leaveAsk = d.eid || null; return render(); }
+  if (a === 'leave-now') { ui.leaveAsk = null; return void act('leave_now', {}); }
+  if (a === 'chs-open') return void openChs(d.eid);
+  if (a === 'chs-close') return void closeChs();
+  if (a === 'chs-clear') { if (chs) { chs.pick = null; drawChs(); } return; }
+  if (a === 'chs-team') { if (chs) { chs.pick = chs.pick === d.to ? null : d.to; chs.q = ''; const q = $('chs-q'); if (q) q.value = ''; drawChs(); } return; }
+  if (a === 'chs-go') { if (chs && chs.pick) { const to = chs.pick; closeChs(); act('challenge', { to }); } return; }
   if (a === 'ch-answer') return void act('challenge_answer', { id: +d.id, yes: !!d.yes });
   if (a === 'ch-off') return void act('challenge_answer', { id: +d.id, withdraw: true });
   if (SHELL !== 'tg') {
@@ -2092,15 +2688,20 @@ document.addEventListener('click', async e => {
     }
     if (a === 'unwait') { if (!(await ask(L.unwaitQ))) return; return void act('unwait', { id: d.id }); }
     if (!PV()) return;
-    if (a === 'rest') return void act('rest', { eid: d.eid, on: !!d.on });
+    if (a === 'rest-ask') { ui.restAsk = d.eid || null; return render(); }
+    if (a === 'rest') { ui.restAsk = null; return void act('rest', { eid: d.eid, on: !!d.on }); }
     if (a === 'leave') { if (d.on && !(await ask(L.leaveQ))) return; return void act('leave', { eid: d.eid, on: !!d.on }); }
     if (a === 'confirm') return void act('confirm', { id: +d.id, yes: !!d.yes });
     if (a === 'withdraw') return void act('withdraw_claim', { id: +d.id });
     if (a === 'pad') { buzz('light'); return openPad(); }
-    if (a === 'fix-pad') { buzz('light'); return openPad(true); }
     if (a === 'pad-send') return void padSend();
     if (a === 'pad-sets') return void padSets(+d.w, +d.l);
     if (a === 'pad-points') { ui.pad.points = true; return renderPad(); }
+    if (a === 'pad-who') { ui.pad.won = !!d.won; ui.pad.step = 'sets'; buzz('light'); return renderPad(); }
+    if (a === 'pad-lost') { ui.pad.lost = +d.n; ui.pad.step = 'check'; buzz('light'); return renderPad(); }
+    if (a === 'pad-back') { ui.pad.step = ui.pad.step === 'check' ? 'sets' : 'who'; return renderPad(); }
+    if (a === 'pad-cancel') return closePad();
+    if (a === 'pad-send-sets') { const p = ui.pad; return void padSets(p.won ? p.need : p.lost, p.won ? p.lost : p.need); }
     return;
   }
   if (a === 'enter') {
@@ -2122,10 +2723,14 @@ document.addEventListener('click', async e => {
   if (a === 'confirm') return void act('confirm', { id: +d.id, yes: !!d.yes });
   if (a === 'withdraw') return void act('withdraw', { id: +d.id });
   if (a === 'pad') { buzz('light'); return openPad(); }
-  if (a === 'fix-pad') { buzz('light'); return openPad(true); }
   if (a === 'pad-send') return void padSend();
   if (a === 'pad-sets') return void padSets(+d.w, +d.l);
   if (a === 'pad-points') { ui.pad.points = true; return renderPad(); }
+  if (a === 'pad-who') { ui.pad.won = !!d.won; ui.pad.step = 'sets'; buzz('light'); return renderPad(); }
+  if (a === 'pad-lost') { ui.pad.lost = +d.n; ui.pad.step = 'check'; buzz('light'); return renderPad(); }
+  if (a === 'pad-back') { ui.pad.step = ui.pad.step === 'check' ? 'sets' : 'who'; return renderPad(); }
+  if (a === 'pad-cancel') return closePad();
+  if (a === 'pad-send-sets') { const p = ui.pad; return void padSets(p.won ? p.need : p.lost, p.won ? p.lost : p.need); }
   if (a === 'message') { const text = ui.msg.trim(); if (!text) return; return void act('message', { text }, () => { ui.msg = ''; }); }
   if (a === 'news') return void act('news', { on: !V.me.news });
   if (a === 'unlink') { if (!(await ask(L.unlinkQ))) return; return void act('unlink', {}); }
@@ -2145,11 +2750,12 @@ function start() {
     // a name from another evening is not this evening's
     if (SHELL === 'web' && me && S && S.event && me.event && me.event !== (S.event.id || '')) { me = null; store.del(ME_KEY); render(); }
     else if (SHELL === 'web' && me && !me.key && myPlayer()) claimKey(me.player);
-    // scanned a cup's own poster and not anybody here yet: its form, open
-    if (SHELL === 'web' && posterCup && !(me && me.key) && P
-        && (P.checkin || []).some(c => c.id === posterCup)) {
-      ui.ciCup = posterCup; ui.ciLock = true;
-      openPicker();
+    // arrived from a poster and nobody here yet: the check-in screen, open,
+    // on the poster's cup if it named one — once; after that the pill
+    if (SHELL === 'web' && !(me && me.key) && P && (P.checkin || []).length
+        && (posterCup || venueFresh) && !store.get(CI_SEEN())) {
+      if ((P.checkin || []).some(c => c.id === posterCup)) { ui.ciCup = posterCup; ui.ciLock = true; }
+      openCheckin();
     }
     posterCup = '';
     // opened from the "how did it go?" call (tt/push.py, plan 3.3):
@@ -2175,7 +2781,7 @@ function start() {
     render();
     const n = $('num'); n.style.removeProperty('font-size'); fit(n, $('hero').clientWidth);
   });
-  $('pill').addEventListener('click', openPicker);
+  $('pill').addEventListener('click', () => (P && (P.checkin || []).length ? openCheckin() : openPicker()));
   // the challenge list stays open across redraws once opened
   document.addEventListener('toggle', e => {
     const el = e.target;

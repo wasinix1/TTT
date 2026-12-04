@@ -413,7 +413,9 @@ function renderList() {
   const cups = viewCups();
   const parts = cups.map(cardsFor);
   const hit = c => matchQ(c.regs.flatMap(regNames).concat(c.regs.map(r => r.team_name)));
-  const exp = parts.reduce((n, p) => n + p.cards.length + p.seekers.length, 0);
+  // teams to check in; somebody still looking for a partner is not one
+  // yet, and is counted under Looking for a partner until matched
+  const exp = parts.reduce((n, p) => n + p.cards.length, 0);
   const pool = D.entrants.filter(e => filtering() || inView(e.cup_id));
   const hereN = pool.filter(FILTERS[0][2]).length;
   const tabs = `<div class="lt" role="tablist">
@@ -586,25 +588,34 @@ function renderSide() {
     && (x.wait_seq || 0) <= (r.wait_seq || 0)).length;
   const noShows = beforeDoors() ? [] : cups.filter(c => c.max_entrants && D.registrations.some(r =>
     r.cup_id === c.id && r.status === 'pending' && !r.present));
-  const waitHTML = live.length || pre.length || noShows.length ? `<div class="blk2 wl"><h3>Waiting list <span>${live.length}</span></h3>
+  // shown for every cup with a limit, so the list is somewhere to look
+  // before anybody is on it; before the doors the list is the one from home
+  const capped = cups.some(c => c.max_entrants);
+  const preRow = r => `<div class="r2"><div><b>${r.status === 'prewait' ? place(r) + '. ' : ''}${esc(label(regNames(r)))}</b><small>${
+      D.cups.length > 1 ? esc(cupName(r.cup_id)) + ' · ' : ''}${r.status === 'lapsed' ? 'lapsed: not here by the hold time'
+      : beforeDoors() ? 'moves up when a place frees' : 'on the pre list — keeps its place once here'}</small>
+    ${beforeDoors() ? '' : `<div class="two"><button class="btn tiny" data-act="to-wl" data-r="${r.id}">Here → waiting list</button></div>`}</div></div>`;
+  const releaseHTML = noShows.map(c => `<div class="two" style="margin-top:8px">${V.confirm === 'release:' + c.id
+      ? `<span>Free every place in ${esc(c.name)} held by an entry nobody checked in?</span>
+         <button class="btn tiny" data-act="release" data-c="${c.id}">Free them</button>
+         <button class="link" data-act="unconfirm">Cancel</button>`
+      : `<button class="btn ghost tiny" data-act="release-ask" data-c="${c.id}">Nicht Erschienene freigeben${
+          D.cups.length > 1 ? ' · ' + esc(c.name) : ''}</button>${c.hold_ts
+          ? `<small>by itself at ${esc(clock(c.hold_ts))}</small>` : ''}`}</div>`).join('');
+  const waitHTML = !(capped || live.length || pre.length) ? '' : beforeDoors()
+    ? `<div class="blk2 wl"><h3>Waiting list <span>${pre.length}</span></h3>
+      ${five('pre', pre).map(preRow).join('')
+        || '<div class="empty2">Nobody yet. Entries for a full cup wait here and move up as places free.</div>'}${moreBtn('pre', pre)}</div>`
+    : `<div class="blk2 wl"><h3>Waiting list <span>${live.length}</span></h3>
     ${five('wl', live).map(r => `<div class="r2"><div><b>${place(r)}. ${esc(label(regNames(r)))}</b><small>${
         D.cups.length > 1 ? esc(cupName(r.cup_id)) + ' · ' : ''}${r.desk ? 'needs you: who is who? · '
         : ''}${r.rejoin ? 'came back after going home' : r.kind === 'seeking' ? 'looking for a partner' : 'in the hall'}</small>
       <div class="two"><button class="btn tiny" data-act="take-in" data-r="${r.id}">Reinnehmen</button>
         <button class="link" data-act="drop-one" data-r="${r.id}">Off the list</button></div></div></div>`).join('')
       || '<div class="empty2">Nobody waiting in the hall.</div>'}${moreBtn('wl', live)}
-    ${pre.length ? `<h3 style="margin-top:10px">${beforeDoors() ? 'Pre list' : 'Not here yet'} <span>${pre.length}</span></h3>
-      ${five('pre', pre).map(r => `<div class="r2"><div><b>${r.status === 'prewait' ? place(r) + '. ' : ''}${esc(label(regNames(r)))}</b><small>${
-          D.cups.length > 1 ? esc(cupName(r.cup_id)) + ' · ' : ''}${r.status === 'lapsed' ? 'lapsed: not here by the hold time'
-          : beforeDoors() ? 'moves up when a place frees' : 'on the pre list — keeps its place once here'}</small>
-        ${beforeDoors() ? '' : `<div class="two"><button class="btn tiny" data-act="to-wl" data-r="${r.id}">Here → waiting list</button></div>`}</div></div>`).join('')}${moreBtn('pre', pre)}` : ''}
-    ${noShows.map(c => `<div class="two" style="margin-top:8px">${V.confirm === 'release:' + c.id
-      ? `<span>Free every place in ${esc(c.name)} held by an entry nobody checked in?</span>
-         <button class="btn tiny" data-act="release" data-c="${c.id}">Free them</button>
-         <button class="link" data-act="unconfirm">Cancel</button>`
-      : `<button class="btn ghost tiny" data-act="release-ask" data-c="${c.id}">Nicht Erschienene freigeben${
-          D.cups.length > 1 ? ' · ' + esc(c.name) : ''}</button>${c.hold_ts
-          ? `<small>by itself at ${esc(clock(c.hold_ts))}</small>` : ''}`}</div>`).join('')}</div>` : '';
+    ${pre.length ? `<h3 style="margin-top:10px">Not here yet <span>${pre.length}</span></h3>
+      ${five('pre', pre).map(preRow).join('')}${moreBtn('pre', pre)}` : ''}
+    ${releaseHTML}</div>`;
 
   const gone = D.registrations.filter(r => (filtering() || inView(r.cup_id))
     && ['dropped', 'duplicate', 'cancelled'].concat(beforeDoors() ? ['lapsed'] : []).includes(r.status) && matchQ(regNames(r)));
@@ -839,6 +850,16 @@ function renderDir() {
   </div></div>`;
 }
 
+/* A cup with a limit says how full it is, and once it is full, that it is
+   and who waits for a place: before the doors the list from home, after
+   them whoever is waiting in the hall. */
+function capLine(c) {
+  if (!c.max_entrants) return '';
+  const wait = beforeDoors() ? c.prewait : c.waiting;
+  if (c.taken < c.max_entrants && !wait) return `${c.taken} of ${c.max_entrants} places taken`;
+  return `${c.taken >= c.max_entrants ? 'Full · ' : ''}${c.taken} of ${c.max_entrants} places${wait ? ` · ${wait} waiting` : ''}`;
+}
+
 /* --------------------------------------------------------------- render */
 
 function render() {
@@ -865,7 +886,7 @@ function render() {
   const n = D.cups.length;
   const tot = cid => {
     const h = D.entrants.filter(e => (!cid || e.cup_id === cid) && e.status !== 'withdrawn').length;
-    const ex = D.cups.filter(c => !cid || c.id === cid).reduce((k, c) => { const p = cardsFor(c.id); return k + p.cards.length + p.seekers.length; }, 0);
+    const ex = D.cups.filter(c => !cid || c.id === cid).reduce((k, c) => k + cardsFor(c.id).cards.length, 0);
     return [h, h + ex];
   };
   const tile = (id, name, e, on, cls) => {
@@ -875,7 +896,7 @@ function render() {
   };
   const strip = !n ? '' : `<div class="strip${n === 1 ? ' one' : n > 4 ? ' many' : ''}" style="--n:${n}">${
     n > 1 ? tile('', 'Everyone', '', V.view === 'desk' && !V.cup, 'all') : ''}${
-    D.cups.map(c => tile(c.id, c.name, c.max_entrants ? `${c.taken} of ${c.max_entrants} places taken${c.waiting ? ` · ${c.waiting} waiting` : ''}` : '',
+    D.cups.map(c => tile(c.id, c.name, capLine(c),
       V.view === 'desk' && (V.cup === c.id || n === 1))).join('')}</div>`;
   const top = `<div class="dtop">
       <label class="find"><input type="search" id="q" value="${esc(V.q)}" placeholder="Type a name…" autocomplete="off"

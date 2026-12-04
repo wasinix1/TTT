@@ -93,6 +93,13 @@ class Store:
         self.people: dict[str, Person] = {}
         self.people_order: list[str] = []
         self.opted_out: set[str] = set()
+        # when each break began, and who lost their place to the waiting
+        # list by staying away too long (round 2: App._break_limit)
+        self.rest_since: dict[str, float] = {}
+        self.break_out: set[str] = set()
+        # entrants who go to the front of the line the next time they join
+        # it: their match was taken away by the organisers (round 2)
+        self.front: set[str] = set()
         # who was pulled out of which queue, so a scheduled match can hand
         # them back to open play when it finishes
         self.came_from: dict[str, str] = {}
@@ -411,6 +418,10 @@ class Store:
             e.active = bool(p["active"])
             if not e.active:
                 self.queue = [q for q in self.queue if q.entrant_id != e.id]
+            if p.get("why") == "break" and not e.active:
+                self.break_out.add(e.id)
+            else:
+                self.break_out.discard(e.id)
         if "cup_id" in p and (p["cup_id"] or "") != e.cup_id:
             # moved to another cup's pool: whatever queue they were in
             # belonged to the old one
@@ -427,6 +438,10 @@ class Store:
             t.cup_id = p["cup_id"] or None
         if "loan" in p:
             t.loan = bool(p["loan"])
+        if "closing" in p:
+            t.closing = bool(p["closing"])
+        elif p.get("paused") is False:
+            t.closing = False        # Resume: the table stays after all
         self.tables[n] = t
 
     def _ev_table_remove(self, p, seq):
@@ -560,6 +575,9 @@ class Store:
         self.entrants = {}
         self.queue = []
         self.opted_out = set()
+        self.rest_since = {}
+        self.break_out = set()
+        self.front = set()
         self.came_from = {}
         self.registrations = {}
         self.registration_order = []
@@ -656,7 +674,11 @@ class Store:
         self.players = {}
         self.entrants = {}
         self.opted_out = set()
+        self.rest_since = {}
+        self.break_out = set()
         self.came_from = {}
+
+    FRONT = 1000                 # passes that put somebody ahead of everyone waiting
 
     def _ev_queue_join(self, p, seq):
         eid = p["entrant_id"]
@@ -665,7 +687,19 @@ class Store:
             return
         self.queue.append(QueueEntry(
             entrant_id=eid, format_id=p["format_id"], joined_seq=seq,
+            passes=self.FRONT if eid in self.front else 0,
         ))
+        self.front.discard(eid)
+
+    def _ev_queue_front(self, p, seq):
+        """These go to the front of their line: now if they are in it, or
+        the moment they join it."""
+        for eid in p["entrant_ids"]:
+            q = next((q for q in self.queue if q.entrant_id == eid), None)
+            if q:
+                q.passes = max(q.passes, self.FRONT)
+            else:
+                self.front.add(eid)
 
     def _ev_queue_leave(self, p, seq):
         self.queue = [q for q in self.queue if q.entrant_id != p["entrant_id"]]
@@ -679,10 +713,13 @@ class Store:
         is not to be picked."""
         eid = p["entrant_id"]
         if p.get("resting", True):
+            if eid not in self.opted_out:
+                self.rest_since[eid] = self._now
             self.opted_out.add(eid)
             self.queue = [q for q in self.queue if q.entrant_id != eid]
         else:
             self.opted_out.discard(eid)
+            self.rest_since.pop(eid, None)
 
     def _ev_queue_pass(self, p, seq):
         ids = set(p["entrant_ids"])
@@ -799,6 +836,10 @@ class Store:
             # so every screen can say what this was rather than showing a
             # whitewash somebody has to explain
             m.meta["walkover"] = p["walkover"]
+        if p.get("how"):
+            # agreed, timed (the wait ran out) or corrected: a result that
+            # counted on the clock is the one its other side may not know of
+            m.meta["how"] = p["how"]
         m.games = [list(g) for g in p["games"]]
         m.winner = p.get("winner") or decide_winner(m.games, m.scoring)
         was_done = m.status == "done"
@@ -1063,6 +1104,38 @@ class Store:
         """A player's name as given, surname and all."""
         return (pl.full or pl.name) if pl else ""
 
+    @classmethod
+    def shorten(cls, by_who):
+        """{key: full name} -> {key: what to call them in public}: the first
+        name, and when somebody else in `by_who` has the same first name,
+        just enough of the surname to tell them apart ("Max Mü."). The rule
+        of `labels`, for any set of names — the check-in search uses it for
+        entries nobody has checked in yet."""
+        groups = defaultdict(list)
+        for k, full in by_who.items():
+            groups[cls.name_key(cls.split_name(full)[0])].append(k)
+        label = {}
+        for ks in groups.values():
+            if len(ks) == 1:
+                label[ks[0]] = cls.split_name(by_who[ks[0]])[0]
+                continue
+            for k in ks:
+                first, rest = cls.split_name(by_who[k])
+                mine = cls.name_key(rest)
+                others = [cls.name_key(cls.split_name(by_who[o])[1]) for o in ks if o != k]
+                if not mine:
+                    label[k] = first            # the others carry the difference
+                    continue
+                # the fewest letters of the surname that nobody else's starts with
+                n = next((n for n in range(1, len(rest) + 1)
+                          if all(cls.name_key(rest[:n]) != o[:len(cls.name_key(rest[:n]))]
+                                 for o in others)), len(rest))
+                if " " in rest[:n].strip():
+                    # the difference is in a later word ("Scholz (2)"): all of it
+                    n = len(rest) if " " not in rest[n:] else rest.index(" ", n)
+                label[k] = f"{first} {rest[:n].strip()}" + ("." if n < len(rest) else "")
+        return label
+
     def labels(self):
         """What each player is called where everybody can see it: their
         first name — the surname stays with the desk and the console —
@@ -1077,29 +1150,7 @@ class Store:
             k = self.who(pid)
             if len(full) > len(by_who.get(k, "")):
                 by_who[k] = full
-        groups = defaultdict(list)
-        for k, full in by_who.items():
-            groups[self.name_key(self.split_name(full)[0])].append(k)
-        label = {}
-        for ks in groups.values():
-            if len(ks) == 1:
-                label[ks[0]] = self.split_name(by_who[ks[0]])[0]
-                continue
-            for k in ks:
-                first, rest = self.split_name(by_who[k])
-                mine = self.name_key(rest)
-                others = [self.name_key(self.split_name(by_who[o])[1]) for o in ks if o != k]
-                if not mine:
-                    label[k] = first            # the others carry the difference
-                    continue
-                # the fewest letters of the surname that nobody else's starts with
-                n = next((n for n in range(1, len(rest) + 1)
-                          if all(self.name_key(rest[:n]) != o[:len(self.name_key(rest[:n]))]
-                                 for o in others)), len(rest))
-                if " " in rest[:n].strip():
-                    # the difference is in a later word ("Scholz (2)"): all of it
-                    n = len(rest) if " " not in rest[n:] else rest.index(" ", n)
-                label[k] = f"{first} {rest[:n].strip()}" + ("." if n < len(rest) else "")
+        label = self.shorten(by_who)
         out = {pid: label[self.who(pid)] for pid in self.players}
         # two still the same (two people with one full name): the whole name
         seen = defaultdict(set)
@@ -1167,7 +1218,7 @@ class Store:
         (people in the hall) once they are open."""
         return "waitlist" if self.shows_console() else "prewait"
 
-    HOLD_MIN = 15
+    HOLD_MIN = 0                 # never, unless the cup says (round 2)
 
     def hold_ts(self, cup):
         """When entries made ahead stop holding their place in this cup, or
@@ -1185,16 +1236,19 @@ class Store:
     def cup_taken(self, cup_id, plus_seeker=False):
         """How many places in a cup are spoken for: everyone in its pool and
         everyone still expected. Two people looking for a partner are one
-        team, so they share a place, and a lone one holds a whole place."""
+        team, so they share a place; a lone one holds none until they are
+        matched — somebody left on their own when their match drops out is
+        looking again, and frees the place the two of them had."""
         regs = self.regs_for_cup(cup_id)
         seekers = sum(r.kind == "seeking" for r in regs) + bool(plus_seeker)
         return (sum(1 for e in self.entrants.values()
                     if e.cup_id == cup_id and e.active)
-                + sum(r.kind != "seeking" for r in regs) + (seekers + 1) // 2)
+                + sum(r.kind != "seeking" for r in regs) + seekers // 2)
 
     def cup_has_room(self, cup, seeking=False):
-        """Whether one more entry fits. Somebody looking for a partner fits
-        beside a lone one even when the count is at the limit."""
+        """Whether one more entry fits. Somebody looking for a partner takes
+        no place on their own, so they always fit — unless they make a team
+        with a lone one already looking, and that team needs a place."""
         if not cup.max_entrants:
             return True
         if seeking:

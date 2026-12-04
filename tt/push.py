@@ -46,7 +46,10 @@ WORDS = {
            "ask": lambda t: f"{t} — how did it go?", "ask_b": "Tap to enter the result.",
            "yes": "Right", "pause": "Break",
            "ch": lambda w: f"{w} challenge you", "ch_b": "To play you next. No answer is a no.",
-           "ch_yes": "Accept", "ch_no": "No"},
+           "ch_yes": "Accept", "ch_no": "No",
+           "brk": "Your break ends in 2 minutes",
+           "brk_b": "Someone is waiting for a place. Tap “I’m back” or your place goes to them.",
+           "back": "I’m back"},
     "de": {"go": lambda t: f"{t} — du bist dran", "against": lambda o: f"gegen {o}",
            "next": "Gleich bist du dran", "next_b": lambda t: f"Der erste freie Tisch ist deiner · {t}",
            "claim": lambda b: f"{b} meldet ein Ergebnis", "claim_b": lambda g: f"{g} — stimmt das?",
@@ -57,7 +60,10 @@ WORDS = {
            "ask": lambda t: f"{t} — wie ist’s ausgegangen?", "ask_b": "Tipp hier und trag das Ergebnis ein.",
            "yes": "Stimmt", "pause": "Pause",
            "ch": lambda w: f"{w} fordern euch", "ch_b": "Als nächstes Spiel. Keine Antwort heißt nein.",
-           "ch_yes": "Annehmen", "ch_no": "Nein"},
+           "ch_yes": "Annehmen", "ch_no": "Nein",
+           "brk": "Eure Pause endet in 2 Minuten",
+           "brk_b": "Jemand wartet auf einen Platz. Tippt „Wieder da“, sonst rückt die Warteliste nach.",
+           "back": "Wieder da"},
 }
 
 
@@ -243,6 +249,15 @@ class Push:
                 for who in {r.person_id, r.partner_person_id} & people:
                     out.append((f"in:{r.id}:{who}", who,
                                 {"kind": "in", "cup": cup.name if cup else ""}))
+            # a break about to cost a place (server.App.break_deadline): once
+            for e in s.entrants.values():
+                d = self.app.break_deadline(e) if hasattr(self.app, "break_deadline") else None
+                if not d or not (d - self.app.BREAK_WARN <= now < d):
+                    continue
+                for pid in e.player_ids:
+                    who = person(pid)
+                    if who in people:
+                        out.append((f"brk:{e.id}:{int(d)}:{who}", who, {"kind": "brk", "eid": e.id}))
         return out
 
     def _boards(self):
@@ -288,6 +303,9 @@ class Push:
                 (name if name and not name.startswith("Table ") else W["table"](t.number))
             return {"title": W["ask"](label), "body": W["ask_b"], "tag": "ttt-ask",
                     "topic": "ask", "url": "/#report"}
+        if what["kind"] == "brk":
+            return {"title": W["brk"], "body": W["brk_b"], "tag": "ttt-call", "topic": "call", "sticky": True,
+                    "acts": [{"title": W["back"], "op": "rest", "data": {"eid": what["eid"], "on": False}}]}
         if what["kind"] == "in":
             return {"title": W["in"](what["cup"]), "body": W["in_b"],
                     "tag": "ttt-call", "topic": "call", "sticky": True}

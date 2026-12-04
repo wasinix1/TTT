@@ -344,3 +344,60 @@ Decided in the build, within the plan:
 - Either side may call off an accepted challenge.
 - The Playwright tap count was run once (one tap from the notification to a
   sent result); the suite's own guard is the tap ledger in `sim_door.py`.
+
+## Round 2: after the first self-run test night (30 Nov)
+
+What the sandbox log showed: 6 teams on 3 tables went into instant
+rematches on every table (E1 v E2 three times in a row); results were
+entered in 28 seconds to escape them; pausing tables left E5 v E6 sitting
+on a paused table for 36 minutes; the organiser's voids that cleaned it up
+are the "removed from tables while seated"; one team played twice in a row
+while others waited; one result was settled by the clock alone.
+
+Decided, in this order of work:
+
+**Fairness first**
+
+1. **Instant rematch:** when a table frees and the only possible pairing is
+   the two teams who just finished, the table waits up to ~6 minutes for
+   another table to finish and mix the field; only then is the rematch
+   seated. Setup warns when there are too many tables for the teams.
+2. **Opponent choice:** a team that just finished is picked only when
+   nobody who has been waiting is a reasonable opponent.
+3. **Taking a table away** (pause or remove) with a match on it: the match
+   finishes, then the table closes. The console gets an explicit *Put back
+   now*, which sends both teams to the front of the line. Nobody is ever
+   left on a paused table.
+4. **A match the organiser voids:** both teams go to the front of the line.
+5. **Break while called to a table:** reads *Pause nach diesem Spiel*. A
+   separate *Ich muss jetzt weg* forces it: the table is given back, the
+   opponent goes to the front of the line, and the leaver goes on a break.
+6. **The clock prompts, never decides.** The automatic "nothing entered"
+   drop goes. A long-running match asks both sides *Seid ihr fertig?*
+   (Ergebnis / Wir spielen noch / Nicht gespielt); the team next in line can
+   confirm *Tisch sieht leer aus*. One side's *Nicht gespielt* or *Ja, leer*
+   frees the table (nothing counts).
+
+**Results**
+
+7. **Entering:** three steps — *Wer hat gewonnen?* (team names) → sets for
+   the losers (0 / 1) → one check sentence + *Ja, eintragen*. Points stay a
+   link. Telegram's entry follows the same steps.
+8. **Confirming stays one tap** (page, lock screen *Stimmt*, Telegram).
+9. **Silence still counts after 2 minutes** — trust the players — but the
+   side recorded as losing must *see* it unmistakably (on the page and as a
+   push) with an obvious *Stimmt nicht — wir haben gewonnen* to appeal.
+
+**Then check-in and the phone** (mockups first)
+
+10. After the QR scan: one screen that opens by itself — the cup, the
+    name field(s), one big button; *schon da? Namen tippen* as a small link.
+11. Phone clean-up: *How tonight works* only behind the ?, extra sections
+    (Fordern, Auch spielen) folded into one area below the hero.
+
+**Settled from the PR**
+
+- Hold time: default *never*, switched on per cup.
+- Either side may call off an accepted challenge.
+- No day-before reminder for the pre list.
+- Wall counts: shown as screenshots first, then decided.

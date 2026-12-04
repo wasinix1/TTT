@@ -261,6 +261,47 @@ details.fold summary span{color:var(--ink-2);display:flex;gap:10px;align-items:b
 details.fold summary i{font-style:normal;color:var(--ink);font-size:18px;transition:transform .35s var(--ease)}
 details.fold[open] summary i{transform:rotate(45deg)}
 details.fold .in{padding-bottom:12px}
+/* Fordern: a real button, outlined in ink with a faint warm glow */
+p.note.chnext{margin:16px var(--pad) 0;font-size:15px;line-height:1.4;color:var(--ink-2)}
+.chgo2{display:block;width:calc(100% - 2 * var(--pad));margin:14px var(--pad) 0;padding:0;background:none}
+.chgo2 .chb{display:flex;align-items:center;justify-content:center;gap:8px;height:50px;border-radius:999px;
+  color:var(--ink);font-weight:700;font-size:16px;letter-spacing:-.01em;background:var(--bone);
+  box-shadow:inset 0 0 0 1.5px var(--ink),0 0 0 4px rgba(232,38,42,.07),0 6px 22px rgba(232,38,42,.20)}
+.chgo2 .chb em{font-style:normal;font-weight:600;color:var(--ink-2);font-size:14px}
+.chgo2:active .chb{transform:scale(.98)}
+
+/* the picker over the page (#68's design on the phone) */
+body.chs-open{overflow:hidden}
+.chs{position:fixed;inset:0;z-index:75;background:var(--bone);display:flex;justify-content:center}
+.chs-in{display:flex;flex-direction:column;width:100%;max-width:520px;height:100%}
+.chs-head,.chs-top,.chs-foot{flex:none}
+.chs-head{display:flex;justify-content:space-between;align-items:baseline;padding:calc(16px + env(safe-area-inset-top,0px)) var(--pad) 8px}
+.chs-head b{font-family:var(--syne);font-size:24px;font-weight:700;letter-spacing:-.03em}
+.chs-top{padding:6px var(--pad) 10px;display:flex;flex-direction:column;gap:12px;border-bottom:1px solid var(--rule)}
+.chs .slots{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:10px;align-items:center}
+.chs .slot{grid-column:auto;width:auto;position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;min-height:62px;padding:9px 14px;border-radius:14px;background:transparent;color:var(--ink-2);box-shadow:inset 0 0 0 1.5px var(--rule)}
+.chs .slot.next{box-shadow:inset 0 0 0 2px var(--ink)}
+.chs .slot.on{background:var(--ink);color:var(--bone);box-shadow:none}
+.chs .slot .lbl{font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;opacity:.7}
+.chs .slot b{font-size:15px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;padding-right:14px}
+.chs .slot i{position:absolute;top:8px;right:12px;font-style:normal;font-size:16px;opacity:.7}
+.chs .vs{font-size:10.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-2)}
+.chs .chq{display:block;border-bottom:1.5px solid var(--ink)}
+.chs .chq input{width:100%;border:0;background-color:transparent;outline:none;padding:2px 0 7px;font-family:var(--syne);font-size:18px;font-weight:700;letter-spacing:-.025em;line-height:1.2;color:var(--ink);-webkit-appearance:none;appearance:none;border-radius:0}
+.chs .chq input::placeholder{color:rgba(27,27,27,.25)}
+.chs .chq input::-webkit-search-cancel-button{display:none}
+.chs-body{flex:1;overflow:auto;padding:12px var(--pad)}
+.chs-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.chs .team{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;min-height:54px;padding:8px 12px;text-align:left;border-radius:12px;background:rgba(255,255,255,.45);color:var(--ink);box-shadow:inset 0 0 0 1px var(--rule)}
+.chs .team b{font-weight:600;font-size:14.5px;line-height:1.25}
+.chs .team span{font-size:11.5px;color:var(--ink-2)}
+.chs .team.on{background:var(--ink);color:var(--bone);box-shadow:none}
+.chs .team[disabled]{opacity:.45;background:transparent}
+.chs-foot{padding:12px var(--pad) calc(14px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--rule);display:flex;flex-direction:column;gap:8px}
+.chs-foot .btn{flex:none;width:100%;height:52px;font-size:15.5px}
+.chs-foot .btn.off{background:transparent;color:var(--ink-2);box-shadow:inset 0 0 0 1.5px var(--rule);opacity:1}
+.chs-foot .note{text-align:center;margin:0}
+  color:var(--ink);font-weight:700;font-size:16px;letter-spacing:-.01em;background:var(--bone);
 details.fold .in .list,details.fold .in .h,details.fold .in .cuphead{padding:0;margin-left:0;margin-right:0}
 
 /* ------------------------------------------------ Telegram-only blocks */
@@ -292,7 +333,7 @@ details.fold .in .list,details.fold .in .h,details.fold .in .cuphead{padding:0;m
 .picker .grab{width:36px;height:4px;border-radius:2px;background:rgba(27,27,27,.2);margin:0 auto 16px}
 .picker h3{margin:0;font-family:var(--syne);font-size:28px;font-weight:700;letter-spacing:-.035em}
 .picker p{margin:4px 0 14px;color:var(--ink-2);font-size:14px}
-.picker input{width:100%;padding:12px 0;border:0;border-bottom:1.5px solid var(--ink);background:transparent;outline:none;font-size:16px}
+.picker input{width:100%;padding:12px 0;border:0;border-bottom:1.5px solid var(--ink);background-color:transparent;outline:none;font-size:16px}
 .picker .names{overflow:auto;margin-top:6px}
 .nm-row{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:baseline;width:100%;text-align:left;padding:13px 0;border-bottom:1px solid var(--rule)}
 .nm-row b{font-weight:600;font-size:16px}
@@ -429,3 +470,124 @@ a.btn{text-decoration:none}
 .tip summary{list-style:none;display:inline-flex;align-items:baseline;gap:8px;font-size:13px;font-weight:600;color:var(--ink-2);cursor:pointer;padding:4px 0}
 .tip .note{margin-top:4px}
 .tip .acts{padding:0;margin-top:10px}
+
+/* the result in three steps (docs/plan-door-challenge-friction.md, round 2) */
+.pad .steps{display:flex;gap:6px;margin:0 0 18px}
+.pad .steps i{flex:1;height:4px;border-radius:2px;background:rgba(27,27,27,.14)}
+.pad .steps i.on{background:var(--ink)}
+.pad .kick{margin:0 0 6px;font-size:11.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2)}
+.pad .big2{display:flex;flex-direction:column;gap:10px;margin:6px 0 4px}
+.pad .big2.row{flex-direction:row}
+.pad .pick{flex:1;min-height:76px;border-radius:18px;box-shadow:inset 0 0 0 2px var(--ink);background:#FBF8F3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:12px 16px;transition:transform .15s var(--ease)}
+.pad .pick:active{transform:scale(.98);background:var(--ink);color:var(--bone)}
+.pad .pick b{font-family:var(--syne);font-size:22px;font-weight:700;letter-spacing:-.02em;line-height:1.15;text-align:center;text-wrap:balance}
+/* scores are read, not admired: digits in the text face, where a 1 is a 1 */
+.pad .pick b.n{font-family:var(--grot);font-size:40px;font-weight:800;letter-spacing:-.02em;line-height:1}
+.pad .big2.row .pick{min-height:104px}
+.pad h3{text-wrap:balance}
+.pad .sentence .sc2{font-family:var(--grot);font-weight:800;letter-spacing:-.01em}
+.pad .pick small{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
+.pad .pick:active small{color:inherit}
+.pad .sentence{margin:4px 0 12px;font-family:var(--syne);font-size:28px;font-weight:700;line-height:1.12;letter-spacing:-.03em;text-wrap:balance}
+.pad .sentence em{font-style:normal;color:var(--red)}
+.pad .stack,.ask .stack{display:flex;flex-direction:column;gap:10px;margin-top:16px}
+.pad .stack .btn{height:52px;font-size:16px}
+/* the other side's result: what it means for this side, unmissable */
+.ask.verdict-card .sc{font-family:var(--grot);font-weight:800;font-size:30px;letter-spacing:-.02em;line-height:1.1;margin:8px 0 6px}
+.ask.verdict-card .note{color:rgba(237,230,219,.72);font-size:14px}
+.ask.verdict-card .stack .btn{height:50px;width:100%;flex:none}
+.ask.verdict-card .stack .btn.no{height:auto;min-height:50px;padding:10px 18px;text-align:center;line-height:1.25}
+.ask.verdict-card.lost{box-shadow:inset 0 0 0 3px var(--red)}
+.disputed{margin:14px var(--pad) 14px;padding:12px 14px;border-radius:14px;background:var(--red-wash);box-shadow:inset 0 0 0 1.5px var(--red);display:flex;flex-direction:column;gap:4px}
+.disputed b{font-size:15px;font-weight:700;color:var(--red)}
+.disputed span{font-size:13.5px;color:var(--ink-2)}
+
+/* the evening as three steps under the hero (round 2) */
+/* first visit: three rules, numbered, then gone */
+.intro{margin:18px var(--pad) 0}
+.intro h4{margin:0 0 10px;font-family:var(--syne);font-size:20px;font-weight:700;letter-spacing:-.03em}
+.intro ol{margin:0;padding:0;list-style:none;counter-reset:i;display:grid;gap:10px}
+.intro li{counter-increment:i;display:grid;grid-template-columns:26px 1fr;align-items:baseline;font-size:15px;font-weight:600;line-height:1.35}
+.intro li::before{content:counter(i);font-family:var(--grot);font-weight:800;font-size:17px;color:var(--red)}
+.intro-veil{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:24px var(--pad) calc(24px + env(safe-area-inset-bottom,0px));
+  background:rgba(237,230,219,.45);-webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px);overflow:auto}
+.intro-veil.fresh{animation:veil-in .35s var(--ease)}
+.intro-veil .intro{margin:0;width:100%;max-width:420px;box-shadow:0 18px 50px rgba(27,27,27,.22)}
+.intro-ok{width:100%;height:52px;margin-top:20px;font-size:16px;position:relative;overflow:hidden}
+.intro-ok.wait{opacity:1;background:rgba(27,27,27,.12);color:var(--ink-2)}
+.intro-ok.wait::before{content:'';position:absolute;inset:0;background:var(--red);opacity:.35;transform-origin:0 50%;
+  animation:intro-read var(--read) linear var(--gone) both}
+.intro-ok span{position:relative}
+@keyframes intro-read{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes veil-in{from{opacity:0}to{opacity:1}}
+.list.mine .res .ap{display:block;margin-top:3px;font-size:13px}
+.list.mine .res .ap .link{font-size:13px;font-weight:600;color:var(--ink)}
+.list.mine .res .fx{color:var(--ink-2)}
+.list.mine .res.unconf .meta{color:var(--red);font-weight:600}
+
+/* the check-in screen after the scan (round 2) */
+.picker.ci2 #pick-h,.picker.ci2 #pick-p,.picker.ci2 #find{display:none}
+.picker.ci2{max-height:92vh}
+.picker.ci2 .names{display:flex;flex-direction:column;padding-bottom:4px}
+.picker.ci2 .kick{margin:4px 0 4px;font-size:11.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2)}
+.picker.ci2 h3{margin:0 0 18px;font-size:34px;line-height:1.05}
+.picker.ci2 .c2chg{font-family:var(--grot);font-size:14px;font-weight:600;letter-spacing:0;vertical-align:middle;margin-left:6px;color:var(--ink-2)}
+.c2l{display:block;margin:14px 0 0;font-size:11.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-2)}
+.picker .c2in{width:100%;margin-top:6px;padding:10px 0 11px;border:0;border-bottom:2px solid var(--ink);background-color:transparent;outline:none;font-size:21px;font-weight:500;color:var(--ink);border-radius:0}
+.picker .c2in:focus{border-bottom-color:var(--red)}
+.picker .c2in::placeholder{color:var(--ink-3);font-weight:400}
+#c2-hits{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+#c2-hits:empty{display:none}
+.c2card{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;padding:12px 14px;border-radius:14px;background:#FBF8F3;box-shadow:inset 0 0 0 1.5px var(--ink)}
+.c2card span{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-2)}
+.c2card b{font-size:18px;font-weight:700;line-height:1.25}
+.c2card.on{background:var(--ink);color:var(--bone)}
+.c2card.on span{color:rgba(237,230,219,.7)}
+.c2cups{display:flex;flex-direction:column;gap:10px}
+.c2cups .c2card{padding:18px 16px}
+.c2cups .c2card b{font-family:var(--syne);font-size:24px;letter-spacing:-.02em}
+.c2chk{display:flex;align-items:center;gap:10px;margin-top:16px;font-size:15.5px;font-weight:600;text-align:left}
+.c2chk i{flex:none;width:24px;height:24px;border-radius:7px;box-shadow:inset 0 0 0 2px var(--ink);position:relative}
+.c2chk.on i{background:var(--ink)}
+.c2chk.on i::after{content:"";position:absolute;left:8px;top:4px;width:6px;height:11px;border:solid var(--bone);border-width:0 2.5px 2.5px 0;transform:rotate(45deg)}
+#c2-more .note{margin:6px 0 0 34px;font-size:13.5px}
+.c2go{width:100%;height:58px;margin-top:24px;font-size:17px}
+.c2go[disabled]{opacity:.35}
+.c2links{display:flex;justify-content:space-between;margin-top:14px;font-size:14px}
+.c2links .link{color:var(--ink-2);font-weight:600}
+.c2links.end{justify-content:flex-end}
+.c2hint{margin:10px 0 0;font-size:14.5px;line-height:1.4;color:var(--ink-2)}
+.c2hint:empty{display:none}
+.c2go[hidden]{display:none}
+.intro li b{font-weight:800;text-transform:uppercase;letter-spacing:.04em;font-size:13.5px}
+/* won / lost in a verdict: readable on the ink cards */
+.v-won{color:#5FD38E}
+.v-lost{color:#FF5A4F}
+
+/* at a table: a break after this match, or leaving now (asked once more) */
+.away{display:flex;flex-wrap:wrap;gap:6px 22px;align-items:baseline;margin:12px var(--pad) 0}
+.away .note{margin:0}
+.leaveq{margin:14px var(--pad) 0;padding:16px;border-radius:16px;background:var(--ink);color:var(--bone)}
+.leaveq b{display:block;font-family:var(--syne);font-size:20px;font-weight:700;letter-spacing:-.03em}
+.leaveq p{margin:6px 0 12px;font-size:14.5px;line-height:1.4;color:rgba(237,230,219,.8)}
+.leaveq .acts{margin:0;padding:0}
+.leaveq .btn.ghost{color:var(--bone);box-shadow:inset 0 0 0 1.5px rgba(237,230,219,.5);background:transparent}
+.leaveq .away{margin:12px 0 0}
+.leaveq .link{color:var(--bone);opacity:.85}
+
+/* the step strip: three hairlines and three quiet words; only where you
+   are now is in ink, its line red. The sentence under it says what to do. */
+.flow{margin:22px var(--pad) 20px}
+.flow ol{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:0 0 16px;padding:0;list-style:none}
+.flow li{padding-top:10px;border-top:2px solid rgba(27,27,27,.1);font-size:12px;font-weight:600;letter-spacing:.03em;color:var(--ink-3)}
+.flow li.done{border-top-color:rgba(27,27,27,.35)}
+.flow li.on{border-top-color:var(--red);color:var(--ink)}
+.flow.quiet li.on{border-top-color:var(--ink-2)}
+.flow p{margin:0;font-size:15px;line-height:1.5;font-weight:500;color:var(--ink)}
+/* a break while somebody waits for a place */
+.brk{margin:12px var(--pad) 0;padding:14px 16px;border-radius:14px;box-shadow:inset 0 0 0 1.5px var(--ink)}
+.brk b{display:block;font-family:var(--syne);font-size:19px;font-weight:700;letter-spacing:-.03em}
+.brk span{display:block;margin-top:4px;font-size:14px;line-height:1.4;color:var(--ink-2)}
+.brk.soon{background:var(--red);box-shadow:none;color:#fff}
+.brk.soon span{color:rgba(255,255,255,.88)}
+.brk + .acts{margin-top:12px}

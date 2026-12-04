@@ -163,6 +163,9 @@ class Table:
     match_id: Optional[str] = None
     cup_id: Optional[str] = None       # None = shared; tagged = reserved for that cup
     loan: bool = False                 # open to any cup for its next match only
+    # removed once the match on it is over (round 2): taking a table away
+    # never takes a match away from the people playing it
+    closing: bool = False
 
     def to_dict(self):
         return asdict(self)
@@ -187,7 +190,7 @@ class Cup:
     player_scores: Optional[bool] = None
     score_auto_min: Optional[int] = None
     # open play: minutes past "running long" after which a match nobody
-    # entered anything for is dropped (tt/play.py drop_unentered); 0 waits
+    # kept only so older events load: the clock no longer drops a match (round 2: it asks)
     void_after_min: Optional[int] = None
     # How long past the event's start an entry made ahead holds its place
     # (docs/plan-door-challenge-friction.md 1b). Once it is up, every entry

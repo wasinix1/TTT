@@ -111,13 +111,21 @@ def cup_board(store, cup_id, app):
             now.append({"kind": "playing", "id": m.id, "table": n,
                         "a": app.side_name(m, "a"), "b": app.side_name(m, "b"),
                         "label": m.label, "started_ts": m.started_ts,
-                        "challenge": bool(m.meta.get("challenge"))})
+                        "challenge": bool(m.meta.get("challenge")),
+                        # paused or being removed: this is its last match
+                        "last": bool(t.paused),
+                        # a result waiting for an answer: nobody asks "fertig?"
+                        "entered": bool(store.open_claims(m)),
+                        # a knockout round after open play's cut: the wall names it
+                        "round": m.meta.get("round_name") if m.meta.get("phase") == "ko" else None})
 
     rows = []
     # scheduled fixtures first — they outrank open play for a table, so they
     # outrank it on the board too
     for f in running:
-        if f.uses_queue():
+        # open play after its cut: the bracket is fixtures, even while the
+        # others play on for fun from the line
+        if f.uses_queue() and getattr(f, "phase", "") != "ko":
             continue
         for m in f.pending_fixtures(store):
             rows.append({
@@ -137,12 +145,29 @@ def cup_board(store, cup_id, app):
     for f in running:
         if not f.uses_queue():
             continue
+        if getattr(f, "phase", "") == "closing":
+            continue                     # cut to a knockout: nobody new is paired
+        free_play = getattr(f, "phase", "") == "ko"
+        first = len(rows)
         qs = sorted([q for q in store.queue if q.format_id == f.id],
                     key=lambda q: (-q.passes, q.joined_seq))
         # scramble doubles draws four people a match, not two
         need = f.min_entries() if hasattr(f, "min_entries") else 2
         if len(qs) >= need:
-            prop = f.propose(store, busy) or f.propose(store, busy, force=True)
+            if getattr(f, "phase", "") == "ko" and hasattr(f, "_pair"):
+                # free play after the cut: never the bracket's fixtures again
+                seeds = set(f.config.get("ko_seeds") or [])
+                qs = [q for q in qs if q.entrant_id not in seeds]
+                prop = f._pair(store, busy, skip=seeds) or f._pair(store, busy, True, skip=seeds)
+            else:
+                prop = f.propose(store, busy) or f.propose(store, busy, force=True)
+            # an accepted challenge goes on at its own place in the line,
+            # below; proposed first only because nobody ahead of it has an
+            # opponent free yet — the teams coming off a table will be. Shown
+            # at the top it would push whoever is ahead back on the wall,
+            # and then they would be called first anyway
+            if prop and ((prop.create or {}).get("meta") or {}).get("challenge"):
+                prop = None
             if prop and len(prop.entrants) >= 2:
                 ents = list(prop.entrants)
                 meta = (prop.create or {}).get("meta") or {}
@@ -156,36 +181,64 @@ def cup_board(store, cup_id, app):
                     "challenge": bool(meta.get("challenge")),
                 })
                 qs = [q for q in qs if q.entrant_id not in ents]
-        for q in qs:
-            rows.append({
+        wait = [{
                 "kind": "waiting", "id": q.entrant_id, "format_name": f.name,
                 "entrants": [q.entrant_id],
                 "a": store.entrant_name(q.entrant_id), "b": None,
                 "label": f.name, "_need": need,
                 "blocked": not store.entrant_available(q.entrant_id, busy),
                 "elsewhere": app.elsewhere(q.entrant_id),
-            })
+            } for q in qs]
+        # Fordern (round 2): an accepted challenge is one row, at the place
+        # of whichever of the two is further back; with one side still on a
+        # table, the other's row says whom they wait for (formats.OpenPlay)
+        pairs = f.challenge_pairs(store) if hasattr(f, "challenge_pairs") else {}
+        for cid, (x, y) in pairs.items():
+            if x in store.opted_out or y in store.opted_out:
+                continue
+            ix = next((i for i, r in enumerate(wait) if r["id"] == x), None)
+            iy = next((i for i, r in enumerate(wait) if r["id"] == y), None)
+            if ix is not None and iy is not None:
+                at = max(ix, iy) - 1
+                blocked = wait[ix]["blocked"] or wait[iy]["blocked"]
+                for i in sorted((ix, iy), reverse=True):
+                    wait.pop(i)
+                wait.insert(at, {
+                    "kind": "pairing", "id": f"{f.id}:ch{cid}", "format_name": f.name,
+                    "entrants": [x, y], "a": store.entrant_name(x), "b": store.entrant_name(y),
+                    "label": f.name, "blocked": blocked, "elsewhere": [], "challenge": True})
+            elif ix is not None or iy is not None:
+                # "x fordert y" either way round; the row is the waiting side's
+                i, me = (ix, x) if ix is not None else (iy, y)
+                row = dict(wait[i], kind="pairing", entrants=[me], challenge=True,
+                           after=True, blocked=True,
+                           a=store.entrant_name(x), b=store.entrant_name(y))
+                row.pop("_need", None)
+                wait[i] = row
+        rows.extend(wait)
+        if free_play:                    # after the cut: for fun, counts for nothing
+            for r in rows[first:]:
+                r["free"] = True
 
-    seat = 0                     # which match-slot this row is waiting for
+    nxt = 0                      # the next match-slot nobody has yet
     fill = None                  # [slot, how many so far, how many it takes]
     for i, r in enumerate(rows):
         r["position"] = i + 1
         if r["kind"] == "waiting":
             need = r.pop("_need", 2)
-            if fill is None or fill[2] != need:
-                if fill is None:
-                    fill = [seat, 0, need]
-                else:            # a different queue's leftovers: a match of their own
-                    seat += 1
-                    fill = [seat, 0, need]
+            # a slot is taken by the first who waits for it: somebody waiting
+            # alone ahead of a challenge is seated before it, with whoever
+            # turns up for them, and the challenge gets the slot after
+            if fill is None or fill[2] != need:  # or another queue's: a match of their own
+                fill = [nxt, 0, need]
+                nxt += 1
             r["_slot"] = fill[0]
             fill[1] += 1
             if fill[1] == fill[2]:
-                seat += 1
                 fill = None
         else:
-            r["_slot"] = seat
-            seat += 1
+            r["_slot"] = nxt
+            nxt += 1
     for r in rows:
         # how many matches go before this one — the number on a player's
         # phone. Order, not time, so it is exact.
@@ -222,8 +275,9 @@ def cup_board(store, cup_id, app):
 def overdue_after(store, cup_id, per=None):
     """Seconds on a table after which a match has probably finished with
     nobody entering it: twice how long matches take tonight, and at least
-    ten minutes more. The console and the wall say so from here, and open
-    play can drop the match some minutes later (tt/play.py)."""
+    ten minutes more. The console and the wall say so from here, and the
+    players' phones ask whether they are done (round 2: the clock asks,
+    never decides)."""
     per = store.median_match_seconds(cup_id) if per is None else per
     return int(max(2 * per, per + 600))
 

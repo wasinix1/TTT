@@ -124,11 +124,6 @@ def rules_for(store, person_id):
             "scores": any(store.cup_rule(c, "player_scores") for c in cups),
             "breaks": [e.id for e in ents if store.cup_rule(e.cup_id, "self_checkin")],
             "auto_min": max([int(store.cup_rule(c, "score_auto_min") or 0) for c in cups] or [0]),
-            # open play drops a match nobody entered anything for
-            "drop": any(f is not None and f.kind == "open_play"
-                        and store.cup_rule(store.cup_of_format(f), "player_scores")
-                        and store.cup_rule(store.cup_of_format(f), "void_after_min")
-                        for f in fmts),
             "queue": any(f is not None and f.uses_queue() for f in fmts),
             "open_play": any(f is not None and f.kind == "open_play" for f in fmts),
             # in anything tonight at all, so the phone has something to explain
@@ -141,25 +136,57 @@ def side_in(store, m, person_id):
     return "a" if pids & set(m.side_a) else "b" if pids & set(m.side_b) else None
 
 
-def fixable(store, person_id, now=None):
-    """The one result this person may still correct from their phone: their
-    latest, finished inside FIX_WINDOW, in a cup where players enter their
-    own scores, and an actual game (not a walkover or a bye)."""
-    now = now or store.clock()
-    best = None
+def correctable(store, person_id):
+    """Every result of this person's tonight they may still correct from
+    their phone, newest first: an actual game (not a walkover or a bye), in a
+    cup where players enter their own scores. All evening — a result counts
+    after two minutes of silence, so whoever missed those two minutes must
+    still be able to say it is wrong (round 2)."""
     pids = player_ids(store, person_id)
-    for m in store.matches.values():
-        if m.status != "done" or not (pids & set(m.players())) or not m.done_ts:
+    out = [m for m in store.matches.values()
+           if m.status == "done" and m.done_ts and pids & set(m.players())
+           and not m.meta.get("walkover") and not m.meta.get("bye") and m.games
+           and store.match_rule(m, "player_scores")]
+    return sorted(out, key=lambda m: -m.done_ts)
+
+
+def fixable(store, person_id, match_id=None, now=None):
+    """The result this person may correct: the one named, or their latest."""
+    for m in correctable(store, person_id):
+        if match_id is None or m.id == match_id:
+            return m, side_in(store, m, person_id)
+    return None, None
+
+
+def my_results(app, person_id):
+    """This person's results tonight, for their own list: each the way
+    round they played it, whether it counted without their side saying
+    anything (the two minutes ran out), and their own correction if one is
+    waiting. Walkovers and byes are listed but cannot be appealed."""
+    s = app.store
+    pids = player_ids(s, person_id)
+    ok = {m.id for m in correctable(s, person_id)}
+    out = []
+    for m in sorted(s.matches.values(), key=lambda m: -(m.done_ts or 0)):
+        if m.status != "done" or not pids & set(m.players()):
             continue
-        if not best or m.done_ts > best.done_ts:
-            best = m
-    if not best or now - best.done_ts > FIX_WINDOW:
-        return None, None
-    if best.meta.get("walkover") or best.meta.get("bye") or not best.games:
-        return None, None
-    if not store.match_rule(best, "player_scores"):
-        return None, None
-    return best, side_in(store, best, person_id)
+        side = side_in(s, m, person_id)
+        timed = next((c for c in s.claims.values() if c["match_id"] == m.id
+                      and c["state"] == "timed" and not c.get("fix")), None)
+        sent = next((c for c in s.open_fixes(m) if c["side"] == side), None)
+        g = mine(m.games, side)
+        won = m.winner == side
+        cup = s.cup_of_format(s.formats.get(m.format_id))
+        out.append({"match_id": m.id, "opponent": app.side_name(m, "b" if side == "a" else "a"),
+                    "games": g, "won": won, "walkover": bool(m.meta.get("walkover")),
+                    "cup": s.cups[cup].name if cup in s.cups else "",
+                    "done_ts": m.done_ts, "appeal": m.id in ok,
+                    # counted on the clock, and not on this side's word
+                    "unconfirmed": bool(timed) and timed["side"] != side,
+                    "fix_sent": {"id": sent["id"], "games": mine(sent["games"], side)} if sent else None,
+                    "bo": m.scoring.best_of, "need": m.scoring.games_to_win(),
+                    "pts": m.scoring.points_to, "sets": m.scoring.sets_only()})
+    return out
 
 
 def pending(app, person_id):
@@ -173,12 +200,13 @@ def pending(app, person_id):
     def add(m, side, c, auto):
         view = mine(c["games"], side)
         won = sum(1 for x, y in view if x > y)
-        item = {"id": c["id"], "by": app.side_name(m, c["side"]), "games": view,
+        item = {"id": c["id"], "match_id": m.id, "by": app.side_name(m, c["side"]), "games": view,
                 "sets": [won, len(view) - won],
                 "counts_at": c["ts"] + auto * 60 if auto else None}
         if c.get("fix"):
             item.update(fix=True, was=mine(m.games, side),
-                        opponent=app.side_name(m, "b" if side == "a" else "a"))
+                        opponent=app.side_name(m, "b" if side == "a" else "a"),
+                        done_ts=m.done_ts)
         (own if c["side"] == side else ask).append(item)
 
     m, side = live_match(s, person_id)
@@ -186,11 +214,30 @@ def pending(app, person_id):
         auto = int(s.match_rule(m, "score_auto_min") or 0)
         for c in s.open_claims(m):
             add(m, side, c, auto)
-    f, fside = fixable(s, person_id)
-    if f:
+    for f in correctable(s, person_id):
+        fside = side_in(s, f, person_id)
         for c in s.open_fixes(f):
             add(f, fside, c, 0)
     return ask, own
+
+
+def disputed(app, person_id):
+    """The last word on this person's match on its table, when it was "that
+    is not right": both sides are to enter it again, and both are told so
+    until one of them does. None once a new report is open."""
+    s = app.store
+    m, side = live_match(s, person_id)
+    if not m or s.open_claims(m):
+        return None
+    cs = [c for c in s.claims.values() if c["match_id"] == m.id and c["qseq"] == m.queued_seq
+          and not c.get("fix") and c["state"] in ("disputed", "agreed", "withdrawn", "replaced")]
+    if not cs:
+        return None
+    c = max(cs, key=lambda c: c["id"])
+    if c["state"] != "disputed":
+        return None
+    return {"by": app.side_name(m, c["side"]), "mine": c["side"] == side,
+            "games": mine(c["games"], side)}
 
 
 def fix_view(app, person_id):
@@ -204,7 +251,7 @@ def fix_view(app, person_id):
             "games": mine(m.games, side), "bo": m.scoring.best_of,
             "sets": m.scoring.sets_only(),
             "pts": m.scoring.points_to, "need": m.scoring.games_to_win(),
-            "until": m.done_ts + FIX_WINDOW}
+            "until": None}
 
 
 # ---------------------------------------------------------------- the ops
@@ -356,8 +403,8 @@ def fix(app, p):
       agreed   the other side had asked for the same correction
       disputed the other side had asked for a different one"""
     s = app.store
-    m, side = fixable(s, p["person_id"])
-    if not m or m.id != p.get("match_id"):
+    m, side = fixable(s, p["person_id"], p.get("match_id"))
+    if not m:
         raise ValueError("that result can't be corrected from here any more — ask the organisers")
     games = canon(mine(reported_games(p, m.scoring) or [], side))
     if not games or not decide_winner(games, m.scoring) or any(not (0 <= x <= 99) for g in games for x in g):
@@ -440,43 +487,101 @@ def no_show(app, p):
         raise ValueError("give them a couple of minutes to get to the table")
     other = "b" if side == "a" else "a"
     gone = side_entrants(s, m, other)
-    app.op_put_back({"match_id": m.id})
+    stayed = side_entrants(s, m, side)
+    # whoever waited at the table lost their match through no fault of
+    # theirs: next in line (round 2) — said before the table is freed, so
+    # the dispatcher that runs as it frees already knows
+    f = s.formats.get(m.format_id)
+    if stayed and f and f.uses_queue():
+        s.append("queue_front", {"entrant_ids": stayed})
     for eid in gone:
         if eid in s.entrants:
             s.append("rest_set", {"entrant_id": eid, "resting": True})
+    app.op_put_back({"match_id": m.id, "front": False})
     return {"rested": [s.entrant_name(e) for e in gone]}
 
 
-def drop_unentered(app, now):
-    """Open play's backup for a result nobody entered at all: a match still
-    on its table `void_after_min` minutes after it started running long
-    (board.overdue_after) is dropped, as if put back. Nothing counts, the
-    table is free, and both sides are back in the line. Only where players
-    enter their own results, and never over somebody's word: a report
-    waiting for an answer is the wait's to settle, and a disagreement is
-    the organisers'. A table tennis match has no draw to record instead."""
+def _overdue(app, m):
+    """Whether this match has run long enough for the phones to ask
+    (board.overdue_after) and nobody has entered a result."""
     from . import board
     s = app.store
-    dropped = False
-    for t in list(s.tables.values()):
-        m = s.matches.get(t.match_id) if t.match_id else None
-        if not m or m.status != "live" or not m.started_ts:
-            continue
-        f = s.formats.get(m.format_id)
-        if not f or f.kind != "open_play":
-            continue
-        cup = s.cup_of_format(f)
-        wait = int(s.cup_rule(cup, "void_after_min") or 0)
-        if not wait or not s.cup_rule(cup, "player_scores"):
-            continue
-        if any(c["match_id"] == m.id and c["qseq"] == m.queued_seq
-               and c["state"] in ("open", "disputed") for c in s.claims.values()):
-            continue
-        if now - m.started_ts < board.overdue_after(s, s.cup_key(f)) + wait * 60:
-            continue
-        s.append("match_void", {"match_id": m.id, "why": "nothing entered"})
-        dropped = True
-    return dropped
+    f = s.formats.get(m.format_id)
+    if not (m and m.status == "live" and m.started_ts and f):
+        return False
+    return (s.clock() - m.started_ts >= board.overdue_after(s, s.cup_key(f))
+            and not s.open_claims(m))
+
+
+def not_played(app, p):
+    """"Seid ihr fertig?" — "Nicht gespielt" (round 2): the clock asked, one
+    side answers. The match never counts and both sides go back into the
+    line as usual. Only once it has run long and nothing is entered."""
+    s = app.store
+    m, side = live_match(s, p["person_id"])
+    if not m:
+        raise ValueError("Ihr steht gerade an keinem Tisch.")
+    if not s.match_rule(m, "player_scores"):
+        raise ValueError("Sag das hier bitte am Eingang.")
+    if not _overdue(app, m):
+        raise ValueError("Tragt das Ergebnis ein — oder sagt am Eingang Bescheid.")
+    app.op_put_back({"match_id": m.id, "front": False})
+    return {"ok": True}
+
+
+def table_free(app, p):
+    """"Tisch sieht leer aus?" (round 2): the entry next up in a cup may free
+    a table of that cup that has run long with nothing entered — players
+    who finished and walked off without a word. The match never counts;
+    the table goes to whoever is next, them first."""
+    from . import board
+    s = app.store
+    t = s.tables.get(int(p.get("table") or 0))
+    m = s.matches.get(t.match_id) if t and t.match_id else None
+    if not m or m.status != "live":
+        raise ValueError("Auf diesem Tisch läuft nichts mehr.")
+    if not s.match_rule(m, "player_scores"):
+        raise ValueError("Sag das hier bitte am Eingang.")
+    key = s.cup_key(s.formats.get(m.format_id))
+    mine = {e.id for e in entrants_of(s, p["person_id"]) if e.active}
+    up = board.cup_board_cached(s, key, app)["up"]
+    # next up: called the moment a table frees, or simply first in line
+    # (a table that has run long throws the board's estimate off)
+    if not any((r.get("on_deck") or r.get("position") == 1) and mine & set(r.get("entrants") or [])
+               for r in up):
+        raise ValueError("Das geht nur, wenn ihr als Nächstes dran seid.")
+    if not _overdue(app, m):
+        raise ValueError("Dort wird wohl noch gespielt.")
+    app.op_put_back({"match_id": m.id, "front": False})
+    return {"table": t.number}
+
+
+def leave_now(app, p):
+    """"Ich muss jetzt weg" from a table (round 2): the match never counts,
+    the table goes to whoever is next, the other side is first in line —
+    through no fault of theirs — and whoever had to go is on a break until
+    they say they are back. Only where players take their own breaks, and
+    not over a result somebody has already entered: that is answered
+    first."""
+    s = app.store
+    m, side = live_match(s, p["person_id"])
+    if not m:
+        raise ValueError("Ihr steht gerade an keinem Tisch.")
+    if not s.match_rule(m, "self_checkin"):
+        raise ValueError("Sag das hier bitte am Eingang.")
+    if s.open_claims(m):
+        raise ValueError("Es ist schon ein Ergebnis eingetragen — bitte erst bestätigen oder korrigieren.")
+    other = "b" if side == "a" else "a"
+    gone = side_entrants(s, m, side)
+    stayed = side_entrants(s, m, other)
+    f = s.formats.get(m.format_id)
+    if stayed and f and f.uses_queue():
+        s.append("queue_front", {"entrant_ids": stayed})
+    for eid in gone:
+        if eid in s.entrants:
+            s.append("rest_set", {"entrant_id": eid, "resting": True})
+    app.op_put_back({"match_id": m.id, "front": False})
+    return {"other": [s.entrant_name(e) for e in stayed]}
 
 
 def sweep(app, now):

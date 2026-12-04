@@ -30,18 +30,19 @@ doubles can run themselves while the singles have a desk:
   however long that takes. With a time set, a result nobody contradicts is
   written once the time is up, so a table never stays blocked by somebody
   without a phone.
-- **Nothing entered and running long** (open play only, under the cup's
-  row). When nobody entered anything at all, *Waits* leaves the table to the
-  organisers. With *after 5* or *10 min*, a match still on its table
-  that long after it started running long (below) is dropped, as if put
-  back: nothing counts, the table is free, and both sides are back in the
-  line (`tt/play.py` `drop_unentered`). A table tennis match has no draw to
-  record instead. With matches taking 12 minutes tonight, *5 min* drops one
-  at 29 minutes. A report waiting for an answer, or two that disagree, is
-  never dropped.
+- **Nothing entered and running long.** The clock never decides (round
+  2): no match is dropped by itself. Once a match has run long
+  (`board.overdue_after`, twice the evening's match time, at least ten
+  minutes more) with nothing entered, its players' phones ask *Seid ihr
+  fertig?* — *Ergebnis eintragen*, *Wir spielen noch* (asks again in ten
+  minutes), or *Nicht gespielt* (asked once more; one side is enough; it
+  never counts, both are back in the line). The entry first in line sees
+  *Tisch 3 sieht leer aus?* and may free that table (asked once more): for
+  players who finished and walked off. A result waiting for an answer is
+  never touched. (`void_after_min` is still stored on old cups, unused.)
 
 The settings live on the cup (`Cup.self_checkin`, `player_scores`,
-`score_auto_min`, `void_after_min`), so they carry over with the cup to the next event, and
+`score_auto_min`), so they carry over with the cup to the next event, and
 the new-event wizard keeps them. This table is the only place they are set.
 An event from before had one switch for the whole evening: on the first
 start it is copied onto every cup that never said, and the event's own goes
@@ -82,14 +83,19 @@ sides of the table. Every change a phone makes is logged as `phone`.
 ## The line
 
 - **Checking in.** Three ways in, all through the door's own `admit`, so it
-  is exactly what the desk would have made:
+  is exactly what the desk would have made. The screen asks for the name
+  first (*Wie heißt du?*), because most people coming in signed up ahead;
+  on an evening nobody signed up for it opens straight on the walk-in form:
   - an entry this phone made at home: one tap (the landing page saved it);
-  - an entry made ahead elsewhere: it turns up once you type the first two
-    letters of the name (`checkin_find`). The list of who signed up is never
-    sent whole;
-  - a walk-in: first and last name, as on the form at home, and for a
-    doubles cup the partner's too, or *looking for a partner*, who waits on
-    the list until the next one checks in alone.
+  - an entry made ahead elsewhere, in any cup: it turns up once you type the
+    first two letters of a first or last name (`checkin_find`). The list of
+    who signed up is never sent whole, and what comes back is the public
+    short name — first names, and only as much of a surname as tells two of
+    a first name apart (`Store.shorten`, the rule of `Store.labels`);
+  - a walk-in, after *Nicht angemeldet? Spontan mitspielen*: the cup, then
+    first and last name, as on the form at home, and for a doubles cup the
+    partner's too, or *looking for a partner*, who waits until the next one
+    checks in alone.
 
   Who somebody is follows `docs/player-identity.md`. When only the desk can
   tell — a surname a typo away from somebody's here — the phone is sent to
@@ -203,6 +209,69 @@ A newer call replaces the older one on the lock screen.
   match (where they enter results). The QR code (if `segno` is installed) is
   the poster's, when the wall was opened from Links.
 
+## Round 2 on the phone
+
+- **Spielmodus** opens over the page, the rest blurred, the first time
+  someone opens it at an evening: the three or four things that count
+  (called on the wall and here; one side enters the result, the other
+  confirms; Pause; *Fordern* where the cup takes challenges). *Verstanden*
+  sits under the text and takes a tap after four seconds. It closes by
+  itself once they have been called and it has been up five minutes.
+- **Results:** *gewonnen / gewinnt* green and *verloren / verliert* red in
+  the headline of every card that asks to confirm or correct a result.
+- **At the table** (cups where players take their own breaks): *Pause nach
+  diesem Spiel* keeps the match going and starts the break once it is over;
+  *Doch nicht* takes it back. *Wir müssen jetzt weg* asks once more, then
+  calls the match off (it never counts), puts the other side first in
+  line and the leavers on a break. Not once a result has been entered:
+  that is confirmed or corrected first.
+- **Removing a table** with a match on it lets that match finish: the
+  console tile, the setup list and the wall say *last match here*, and the
+  table goes as soon as the result is in.
+
+## Breaks while somebody waits (round 2)
+
+A cup that is full, with somebody in the hall on its waiting list: a break
+is ten minutes at most, counted from the later of the break and somebody
+joining the list (a break asked for at a table starts when that match is
+over). Tapping *Pause* then asks first, with how long until they are up —
+a short absence usually fits, and without a break they keep their place.
+On a break the phone says until when; the last two minutes it turns red
+and a push comes, with *Wieder da* on it. Then the place goes to the head
+of the waiting list; the team keeps its results, the phone says why, and
+*Wieder da* puts it at the back of the list. With nobody waiting, a break
+is as long as it likes.
+
+## Open play: cut to a knockout
+
+*Cut to K.O. …* (Live, above the standings; Setup, on the draw) opens the
+cut: how many teams go through (by wins, then fewer losses, sets,
+points — the table as it stands, with a tie on the line said out loud),
+and what the others do: *free play* on tables the knockout does not need
+(counting for nothing) or *done for the night*. *Cut now*: nobody new is
+paired; the matches on the tables finish and count; then the bracket is
+drawn and seeded from the final table. Challenges end at the cut. The
+wall names the rounds (*Halbfinale*, *Finale*) and puts free play under
+*Freies Spiel · zählt nicht*; the phones of those not in it say so.
+
+## Fair turns (round 2)
+
+- **No instant rematch.** Two teams who just played each other are not
+  seated against each other again for 6 minutes (`rematch_hold_min` on the
+  draw). Another table usually finishes in that time and the field mixes;
+  if not, they are seated after the hold. The console warns when a cup has
+  so few teams for its tables (teams ≤ 2 × tables) that this will happen
+  often.
+- **Waiting teams first.** A team that just finished is picked as an
+  opponent only when no team that has been waiting is about as good a
+  match (`waited_margin`, 0.5). On simulated evenings this keeps pairings
+  as even as before and cuts "playing again straight away while others
+  wait" from about 18 times an evening to about 3.
+- **Taken off by the organisers = first in line.** A match the console
+  voids or puts back puts both teams at the front of the line. After
+  *Opponent not here?*, only the side that waited at the table goes first.
+- **Hold time** for entries from home is now *never* unless the cup says.
+
 ## A cup's own poster
 
 Links and the desk also print one poster per cup that players check into
@@ -227,8 +296,11 @@ neither holds a place:
   walk-in goes behind them.
 - Moving up is worked out after every action and every few seconds, like
   the queue, and writes ordinary events, so undo and the log work.
-- Somebody looking for a partner moves up only together with a partner. A
-  lone one keeps first place while pairs behind move past.
+- Somebody looking for a partner holds no place until matched: two of them
+  are one team and share one, and one left on their own — their match
+  dropped out — is looking again and frees it. So a lone one is never on a
+  list for a place; the second, who would make a team that needs one, is,
+  and they move up together. While a lone one waits, pairs behind move past.
 - **Hold time.** An entry from home holds its place until 15 minutes after
   the start (or after the doors, if they opened later); Setup → Players on
   their own has it per cup, with *never*. After that, entries nobody checked
@@ -278,16 +350,39 @@ there unless the cup already said).
 In an open-play cup (pairs or singles) that switches it on (Setup → Players
 on their own), one entry may challenge another to be its next opponent:
 
-- On the phone under *Fordern*, a list of who you can challenge. The other
+- On the phone, the *Fordern* button opens the same picker the referee has:
+  you on the left, the opponent's slot on the right, a search line (any
+  first or last name), and every entry of the cup in a grid. Those you
+  can't pick stay in place, greyed, with why: *hat schon eine Forderung*,
+  *spielt gerade gegen euch*, *gerade gegen euch gespielt*. One button at
+  the bottom sends it. The other
   side is asked on their phone, as a push with *Annehmen / Nein*, or in
   Telegram. Ten minutes without an answer is a no. *Always accepted* skips
   the question.
-- An accepted challenge fixes the opponent, never the place in the line: it
-  is seated when one of the two would be the next to play anyway and the
-  other is free. Otherwise both play as usual and the challenge waits.
+- An accepted challenge is one place in the line: the place of whichever
+  of the two is further back. It is one row on the wall and on both phones
+  ("A fordert B"), neither side is paired with anybody else meanwhile, and
+  it is played when that place is at the front. Nobody else is overtaken:
+  whoever is ahead of that place stays ahead on the wall and the phones
+  too, with *Gegen: noch offen* if nobody free is left to pair them with
+  yet — the teams coming off the next table will be.
+- The pairing shown as next is a promise. Neither of its two sides can be
+  challenged (*ist als Nächstes dran*), nor challenge anybody, until it is
+  played; a challenge sent earlier cannot be accepted once one side is up
+  next. The phone, the referee and the server all read it from the board
+  (`App._shown_next`).
+  With one side still on a table, the other's row waits for them (*nach
+  dem laufenden Spiel*); with one side on a break, nobody is held.
 - One challenge per entry at a time, either way round; not the opponent you
-  just played. The challenger can call off an open one, either side an
+  are playing right now, nor the one you just played. The challenger can call off an open one, either side an
   accepted one. Going home ends it. The wall marks it *fordert* / *Forderung*.
+- Teams who would rather not use their phones can ask the referee: the
+  referee screen (and the admin console, under Up next) has a *Fordern*
+  fold. Tap who challenges, then whom; it goes in accepted, since both are
+  standing there. A challenge asked on a phone and not yet answered can be
+  accepted there for them (*They agree*), and any waiting one called off.
+  The same rules apply: one per team, not the opponent on the table with
+  them now or just played.
 
 ## What it does not do
 

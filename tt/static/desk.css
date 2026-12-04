@@ -262,6 +262,7 @@ details.blk2 summary h3 span{margin-left:auto}
 .strip .t b,.strip .all .t b{font-size:12.5px;font-weight:700}
 .strip .t b small{opacity:.7}
 .strip .bar2{display:none}
+.strip button.on .e{color:var(--bone);opacity:.75}
 /* the mark: ink, with a red ball over the middle T */
 .word{position:relative;display:inline-block;color:var(--ink);text-shadow:none}.word::after{content:"";position:absolute;left:calc(50% - .02em);top:var(--ball-top,-.12em);width:.24em;height:.24em;border-radius:50%;background:var(--red);transform:translateX(-50%);pointer-events:none}
 /* no live dot in the header: the mark carries the red there */
