@@ -82,6 +82,8 @@ body.sim .sig::after{content:"SIM";font:800 2.4vh/1 var(--syne);color:var(--red)
    match when it fits. Both sides read the same; only the "vs" is quiet, and
    it travels with the second side when a row has to wrap. */
 .list{flex:1;min-height:0;overflow:hidden;display:grid;grid-template-columns:repeat(var(--qcols,1),minmax(0,1fr));column-gap:3vw;align-items:start}
+.qh{padding:2.2vh 0 .6vh;font-size:1.5vh;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);border-bottom:1px solid var(--rule)}
+.q.free .w{color:var(--ink-2)}
 .q{display:flex;align-items:baseline;gap:1.04vw;padding:1.2vh 0;font-size:2.78vh;border-bottom:1px solid var(--rule)}
 .q .n{font:700 2.4vh/1 var(--syne);color:var(--ink-3);width:1.5em;flex:none;font-variant-numeric:tabular-nums}
 .q .w{flex:1;min-width:0;font-weight:600;letter-spacing:-.015em;line-height:1.2;overflow-wrap:anywhere;text-wrap:pretty}

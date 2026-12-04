@@ -93,6 +93,10 @@ class Store:
         self.people: dict[str, Person] = {}
         self.people_order: list[str] = []
         self.opted_out: set[str] = set()
+        # when each break began, and who lost their place to the waiting
+        # list by staying away too long (round 2: App._break_limit)
+        self.rest_since: dict[str, float] = {}
+        self.break_out: set[str] = set()
         # entrants who go to the front of the line the next time they join
         # it: their match was taken away by the organisers (round 2)
         self.front: set[str] = set()
@@ -414,6 +418,10 @@ class Store:
             e.active = bool(p["active"])
             if not e.active:
                 self.queue = [q for q in self.queue if q.entrant_id != e.id]
+            if p.get("why") == "break" and not e.active:
+                self.break_out.add(e.id)
+            else:
+                self.break_out.discard(e.id)
         if "cup_id" in p and (p["cup_id"] or "") != e.cup_id:
             # moved to another cup's pool: whatever queue they were in
             # belonged to the old one
@@ -567,6 +575,8 @@ class Store:
         self.entrants = {}
         self.queue = []
         self.opted_out = set()
+        self.rest_since = {}
+        self.break_out = set()
         self.front = set()
         self.came_from = {}
         self.registrations = {}
@@ -664,6 +674,8 @@ class Store:
         self.players = {}
         self.entrants = {}
         self.opted_out = set()
+        self.rest_since = {}
+        self.break_out = set()
         self.came_from = {}
 
     FRONT = 1000                 # passes that put somebody ahead of everyone waiting
@@ -701,10 +713,13 @@ class Store:
         is not to be picked."""
         eid = p["entrant_id"]
         if p.get("resting", True):
+            if eid not in self.opted_out:
+                self.rest_since[eid] = self._now
             self.opted_out.add(eid)
             self.queue = [q for q in self.queue if q.entrant_id != eid]
         else:
             self.opted_out.discard(eid)
+            self.rest_since.pop(eid, None)
 
     def _ev_queue_pass(self, p, seq):
         ids = set(p["entrant_ids"])

@@ -119,6 +119,16 @@ const STR = {
     npQ: () => 'The match doesn’t count, and both sides are back in the line.', npYes: 'Yes, not played',
     tfH: t => `${t} looks empty?`, tfP: m => `A match there has been going for ${m} minutes with nothing entered. If nobody is playing there any more, free the table — then you’re on.`,
     tfGo: t => `${t} is empty`, tfSure: 'Really empty?', tfQ: 'Anyone still playing there loses their match — it won’t count.', tfYes: t => `Yes, ${t} is empty`,
+    rsH: () => 'Need to step away?', rsQ: (eta, pos) => eta != null && eta < 10
+      ? `You’re up in about ${eta} min — enough for something quick, otherwise take a break. With a break, the waiting list moves up after 10 minutes.`
+      : `You’re ${eta != null ? `up in about ${eta} min` : pos ? `number ${pos} in line` : 'not up yet'}. Until then you keep your place without a break. With a break, the waiting list moves up after 10 minutes.`,
+    rsSoon: () => 'You’re up next. Leave now and the wall calls you for nothing — better take a break. With a break, the waiting list moves up after 10 minutes.',
+    rsYes: 'Break anyway', rsNo: () => 'Stay in line',
+    brkUntil: t => `Break until ${t}`, brkWhy: () => 'Someone is waiting for a place. If you’re not back by then, the waiting list moves up — your results stay.',
+    brkLostH: 'Your place has gone', brkLost: () => 'Your break ran over 10 minutes while someone waited for a place. Your results stay. Back? Then you go to the end of the waiting list.',
+    brkBack: 'Back — onto the waiting list', brkLostF: 'The break ran over 10 minutes',
+    koOutH: 'The knockout is on', koThanks: 'Thanks', koDoneF: 'Without you — your results stay in the table', koFree: () => 'You’re not in it — play on if you like: free matches on tables the knockout doesn’t need. They no longer count.',
+    koDone: () => 'You’re not in it — thanks for playing! Your results stay in the table.',
     pause: 'Break', back: 'I’m back', leave: 'I’m going home', stay: 'Still here',
     leaveQ: 'Going home? Your open matches go to your opponents as walkovers.',
     evening: 'Your evening', stillToPlay: 'Still to play', w: 'W', l: 'L',
@@ -306,6 +316,17 @@ const STR = {
     npQ: pl => `Das Spiel zählt nicht, und ${pl ? 'ihr seid' : 'du bist'} wieder in der Reihe — die andere Seite auch.`, npYes: 'Ja, nicht gespielt',
     tfH: t => `${t} sieht leer aus?`, tfP: (m, pl) => `Dort läuft seit ${m} Minuten ein Spiel, und nichts ist eingetragen. Spielt dort niemand mehr, ${pl ? 'gebt' : 'gib'} den Tisch frei — dann geht es los.`,
     tfGo: t => `${t} ist leer`, tfSure: 'Wirklich leer?', tfQ: 'Wer dort noch spielt, verliert sein Spiel — es zählt nicht.', tfYes: t => `Ja, ${t} ist leer`,
+    rsH: pl => pl ? 'Ihr müsst kurz weg?' : 'Du musst kurz weg?',
+    rsQ: (eta, pos, pl) => eta != null && eta < 10
+      ? `${pl ? 'Ihr seid' : 'Du bist'} in ca. ${eta} Min. dran — für ganz kurz reicht das, sonst Pause. Mit Pause rückt nach 10 Minuten die Warteliste nach.`
+      : `${pl ? 'Ihr seid' : 'Du bist'} ${eta != null ? `erst in ca. ${eta} Min.` : pos ? `auf Platz ${pos}` : 'noch nicht gleich'} dran. Bis dahin ${pl ? 'behaltet ihr euren' : 'behältst du deinen'} Platz auch ohne Pause. Mit Pause rückt nach 10 Minuten die Warteliste nach.`,
+    rsSoon: pl => `${pl ? 'Ihr seid' : 'Du bist'} gleich dran. ${pl ? 'Geht ihr' : 'Gehst du'} jetzt, ruft die Wand ${pl ? 'euch' : 'dich'} vergeblich — dann lieber Pause. Mit Pause rückt nach 10 Minuten die Warteliste nach.`,
+    rsYes: 'Trotzdem Pause', rsNo: pl => pl ? 'Wir bleiben dran' : 'Ich bleibe dran',
+    brkUntil: t => `Pause bis ${t}`, brkWhy: pl => `Jemand wartet auf einen Platz. ${pl ? 'Seid ihr' : 'Bist du'} bis dahin nicht zurück, rückt die Warteliste nach — ${pl ? 'eure' : 'deine'} Ergebnisse bleiben.`,
+    brkLostH: 'Euer Platz ist weitergegangen', brkLost: pl => `${pl ? 'Eure' : 'Deine'} Pause war länger als 10 Minuten, und jemand hat auf einen Platz gewartet. ${pl ? 'Eure' : 'Deine'} Ergebnisse bleiben. Wieder da? Dann ${pl ? 'kommt ihr' : 'kommst du'} hinten auf die Warteliste.`,
+    brkBack: 'Wieder da — auf die Warteliste', brkLostF: 'Die Pause war länger als 10 Minuten',
+    koOutH: 'Das K.O. läuft', koThanks: 'Danke', koDoneF: 'Ohne euch — eure Ergebnisse bleiben in der Tabelle', koFree: pl => `${pl ? 'Ihr seid' : 'Du bist'} nicht dabei — ${pl ? 'spielt' : 'spiel'} gern weiter: freie Spiele auf den Tischen, die das K.O. nicht braucht. Sie zählen nicht mehr.`,
+    koDone: pl => `${pl ? 'Ihr seid' : 'Du bist'} nicht dabei — danke fürs Mitspielen! ${pl ? 'Eure' : 'Deine'} Ergebnisse bleiben in der Tabelle.`,
     pause: 'Pause', back: 'Ich bin wieder da', leave: 'Ich gehe heim', stay: 'Doch noch da',
     leaveQ: 'Gehst du für heute? Deine offenen Spiele gehen dann kampflos an deine Gegner:innen.',
     evening: 'Dein Abend', stillToPlay: 'Noch zu spielen', w: 'S', l: 'N',
@@ -858,6 +879,11 @@ function heroFor(x) {
       facts: facts(x.since ? L.since(hhmm(x.since)) : '', x.best_of, x.label, x.partners.length ? L.with(x.partners.map(first).join(', ')) : ''),
       oppL: L.against, opp: nice(x.opponent) };
   }
+  if (((PV() || {}).ko || {})[x.eid] === 'done' && x.state !== 'playing') {
+    // open play was cut to a knockout without them, and the rest are done
+    return { key: 'kodone', kind: 'word', a: 4, quiet: true, big: L.koThanks, m: L.koOutH, facts: [L.koDoneF],
+      oppL: L.recordWord, opp: rec ? `${x.won} : ${x.lost}` : '', soft: L.nothingYet };
+  }
   if (x.state === 'waiting' || x.state === 'drawn') {
     if (x.on_deck) {
       return { key: 'next', kind: 'next', big: L.nextWord, m: L.nextM, facts: facts(L.stayClose, x.tables, x.label),
@@ -876,6 +902,11 @@ function heroFor(x) {
   if (x.state === 'resting') {
     return { key: 'rest', kind: 'word', a: 4, quiet: true, big: L.pauseWord, m: L.pauseM,
       facts: [SHELL === 'tg' ? L.pauseFtg : PV() ? L.pauseFweb : L.pauseF], oppL: L.recordWord, opp: rec ? `${x.won} : ${x.lost}` : '', soft: L.nothingYet };
+  }
+  if (x.state === 'withdrawn' && ((PV() || {}).break_out || []).includes(x.eid)) {
+    // the break ran over while somebody waited: not "home", and they can come back
+    return { key: 'gone', kind: 'word', a: 4, quiet: true, big: L.pauseWord, m: L.brkLostH, facts: [L.brkLostF],
+      oppL: L.recordWord, opp: rec ? `${x.won} : ${x.lost}` : '', soft: L.nothingYet };
   }
   if (x.state === 'withdrawn') {
     return { key: 'gone', kind: 'word', a: 4, quiet: true, big: L.goneWord, m: L.goneM, facts: [L.goneF],
@@ -1199,6 +1230,12 @@ function actions(H) {
    they are on lit and one sentence for it. It follows them, so there is
    nothing to read ahead and nothing to close. */
 function flow(x, v) {
+  // after open play's cut: say where they stand, once, above anything else
+  const ko = (v.ko || {})[x.eid];
+  if (ko === 'free' && x.state !== 'playing') {
+    const me = (S.entrants || []).find(e => e.id === x.eid), pl = !!me && me.player_ids.length > 1;
+    return `<div class="brk"><b>${esc(L.koOutH)}</b><span>${esc(ko === 'free' ? L.koFree(pl) : L.koDone(pl))}</span></div>`;
+  }
   const r = v.rules || {};
   const own = ownBreaks(v, x.eid);
   const mine = (v.reported || []).some(c => !c.fix), theirs = (v.confirm || []).some(c => !c.fix);
@@ -1339,14 +1376,47 @@ function actionButtons(v, x, offer) {
           <button class="btn ghost small" data-act="withdraw" data-id="${esc(mine.id)}">${esc(L.withdraw)}</button></div>`
       : `<div class="acts"><button class="btn red wide" data-act="pad">${esc(L.report)}</button>${noShow}</div>`) + away(v, x, !!mine) + offer;
   }
+  // the place went to the waiting list: say why, and the way back (round 2)
+  if (x.state === 'withdrawn' && (v.break_out || []).includes(x.eid)) {
+    const lim = (v.break_limit || []).includes(x.cup_id);
+    const m2 = (S.entrants || []).find(e => e.id === x.eid);
+    const p2 = !!m2 && m2.player_ids.length > 1;
+    return `<div class="brk"><b>${esc(L.brkLostH)}</b><span>${esc(L.brkLost(p2))}</span></div><div class="acts">
+      <button class="btn wide" data-act="leave" data-eid="${esc(x.eid)}" data-on="">${esc(lim ? L.brkBack : L.back)}</button></div>` + offer;
+  }
+  if ((v.ko || {})[x.eid] === 'done' && x.state !== 'playing') return offer;   // nothing left to do tonight
   if (!ownBreaks(v, x.eid)) return offer;
-  if (x.state === 'waiting' || x.state === 'drawn' || x.state === 'entered')
-    return `<div class="acts"><button class="btn ghost small" data-act="rest" data-eid="${esc(x.eid)}" data-on="1">${esc(L.pause)}</button></div>` + offer;
-  if (x.state === 'resting') return `<div class="acts">
+  // somebody waits for a place in this cup: a break is ten minutes at most
+  // (round 2), and usually not needed — say how long until they are up
+  const limited = (v.break_limit || []).includes(x.cup_id);
+  const me = (S.entrants || []).find(e => e.id === x.eid);
+  const pl = !!me && me.player_ids.length > 1;
+  if (x.state === 'waiting' || x.state === 'drawn' || x.state === 'entered') {
+    if (limited && ui.restAsk === x.eid) {
+      // the advice follows the time they have: up next — a break is what
+      // keeps the wall from calling them in vain; otherwise only the facts,
+      // and how long they need is theirs to judge
+      const soon = x.on_deck || (x.eta_min != null && x.eta_min <= 3);
+      const pause = `<button class="btn ${soon ? 'red wide' : 'ghost'}" data-act="rest" data-eid="${esc(x.eid)}" data-on="1">${esc(L.pause)}</button>`;
+      const stay = `<button class="btn ghost" data-act="rest-ask" data-eid="">${esc(soon ? L.lvNo : L.rsNo(pl))}</button>`;
+      const text = soon ? L.rsSoon(pl) : L.rsQ(x.eta_min, x.position, pl);
+      return `<div class="leaveq"><b>${esc(L.rsH(pl))}</b><p>${esc(text)}</p>
+        <div class="acts">${soon ? pause + stay : stay + pause}</div></div>` + offer;
+    }
+    return `<div class="acts"><button class="btn ghost small" data-act="${limited ? 'rest-ask' : 'rest'}" data-eid="${esc(x.eid)}" data-on="1">${esc(L.pause)}</button></div>` + offer;
+  }
+  if (x.state === 'resting') {
+    const until = (v.breaks || {})[x.eid];
+    const soon = until && until - (Date.now() / 1000 + skew) < 120;
+    return (until ? `<div class="brk${soon ? ' soon' : ''}"><b>${esc(L.brkUntil(hhmm(until)))}</b><span>${esc(L.brkWhy(pl))}</span></div>` : '') + `<div class="acts">
       <button class="btn wide" data-act="rest" data-eid="${esc(x.eid)}" data-on="">${esc(L.back)}</button>
       <button class="btn ghost" data-act="leave" data-eid="${esc(x.eid)}" data-on="1">${esc(L.leave)}</button></div>`;
-  if (x.state === 'withdrawn') return `<div class="acts">
-      <button class="btn wide" data-act="leave" data-eid="${esc(x.eid)}" data-on="">${esc(L.stay)}</button></div>`;
+  }
+  if (x.state === 'withdrawn') {
+    const lost = (v.break_out || []).includes(x.eid);
+    return (lost ? `<div class="brk"><b>${esc(L.brkLostH)}</b><span>${esc(L.brkLost(pl))}</span></div>` : '') + `<div class="acts">
+      <button class="btn wide" data-act="leave" data-eid="${esc(x.eid)}" data-on="">${esc(lost ? (limited ? L.brkBack : L.back) : L.stay)}</button></div>`;
+  }
   return offer;
 }
 
@@ -2618,7 +2688,8 @@ document.addEventListener('click', async e => {
     }
     if (a === 'unwait') { if (!(await ask(L.unwaitQ))) return; return void act('unwait', { id: d.id }); }
     if (!PV()) return;
-    if (a === 'rest') return void act('rest', { eid: d.eid, on: !!d.on });
+    if (a === 'rest-ask') { ui.restAsk = d.eid || null; return render(); }
+    if (a === 'rest') { ui.restAsk = null; return void act('rest', { eid: d.eid, on: !!d.on }); }
     if (a === 'leave') { if (d.on && !(await ask(L.leaveQ))) return; return void act('leave', { eid: d.eid, on: !!d.on }); }
     if (a === 'confirm') return void act('confirm', { id: +d.id, yes: !!d.yes });
     if (a === 'withdraw') return void act('withdraw_claim', { id: +d.id });

@@ -229,6 +229,31 @@ A newer call replaces the older one on the lock screen.
   console tile, the setup list and the wall say *last match here*, and the
   table goes as soon as the result is in.
 
+## Breaks while somebody waits (round 2)
+
+A cup that is full, with somebody in the hall on its waiting list: a break
+is ten minutes at most, counted from the later of the break and somebody
+joining the list (a break asked for at a table starts when that match is
+over). Tapping *Pause* then asks first, with how long until they are up —
+a short absence usually fits, and without a break they keep their place.
+On a break the phone says until when; the last two minutes it turns red
+and a push comes, with *Wieder da* on it. Then the place goes to the head
+of the waiting list; the team keeps its results, the phone says why, and
+*Wieder da* puts it at the back of the list. With nobody waiting, a break
+is as long as it likes.
+
+## Open play: cut to a knockout
+
+*Cut to K.O. …* (Live, above the standings; Setup, on the draw) opens the
+cut: how many teams go through (by wins, then fewer losses, sets,
+points — the table as it stands, with a tie on the line said out loud),
+and what the others do: *free play* on tables the knockout does not need
+(counting for nothing) or *done for the night*. *Cut now*: nobody new is
+paired; the matches on the tables finish and count; then the bracket is
+drawn and seeded from the final table. Challenges end at the cut. The
+wall names the rounds (*Halbfinale*, *Finale*) and puts free play under
+*Freies Spiel · zählt nicht*; the phones of those not in it say so.
+
 ## Fair turns (round 2)
 
 - **No instant rematch.** Two teams who just played each other are not

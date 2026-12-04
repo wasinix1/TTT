@@ -17,6 +17,9 @@ function colsFor(n, multi) {
   return n <= 3 ? n : n % 3 === 0 ? 3 : n % 2 === 0 ? 2 : 3;
 }
 
+// knockout rounds as the draw names them, in German on the wall
+const roundDe = n => ({ 'Final': 'Finale', 'Semi-final': 'Halbfinale', 'Quarter-final': 'Viertelfinale',
+  'Third place': 'Spiel um Platz 3', '3rd place': 'Spiel um Platz 3' })[n] || n.replace(/^Round of (\d+)$/, 'Runde der $1');
 function when(r) {
   const x = (r.elsewhere || [])[0];
   if (x) return `${x.name} spielt gerade${x.cup ? ' im ' + x.cup : ' woanders'}`;
@@ -98,12 +101,12 @@ function render(S) {
       && Date.now() / 1000 - m.started_ts > b.overdue_after;
     const cols = colsFor(b.playing.length, shared);
     const now = b.playing.map(m => `<div class="now"><div class="s">
-      <div class="t">${late(m) ? 'Ergebnis eintragen!' : m.last ? 'Letztes Spiel hier' : m.challenge ? 'Forderung' : shared ? '' : 'Jetzt'}</div>
+      <div class="t">${late(m) ? 'Ergebnis eintragen!' : m.last ? 'Letztes Spiel hier' : m.round ? roundDe(m.round) : m.challenge ? 'Forderung' : shared ? '' : 'Jetzt'}</div>
       <div class="p"><span>${esc(nm(m.a))}</span><span>${esc(nm(m.b))}</span></div></div>
       <div class="no" aria-label="Tisch ${m.table}">${m.table}</div></div>`).join('')
       || `<div class="now idle"><div class="t">&nbsp;</div><div class="p">Noch kein Spiel</div></div>`;
-    const rows = b.up.map(r => `
-      <div class="q ${r.on_deck ? 'ondeck' : ''}" data-r>
+    const rows = b.up.map((r, i) => `${r.free && !(b.up[i - 1] || {}).free ? `<div class="qh">Freies Spiel · zählt nicht</div>` : ''}
+      <div class="q ${r.on_deck ? 'ondeck' : ''}${r.free ? ' free' : ''}" data-r>
         <span class="n">${r.position}</span>
         <span class="w"><span class="t">${esc(nm(r.a))}</span>${r.b ? `<span class="t"><span class="vs">${r.challenge ? 'fordert' : 'vs'}</span>${esc(nm(r.b))}</span>` : ''}</span>
         ${when(r) ? `<span class="e when">${esc(when(r))}</span>` : ''}
