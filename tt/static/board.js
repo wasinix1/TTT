@@ -122,7 +122,7 @@ function render(S) {
   if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { last = -1; poll(); });
   const waiting = bs.reduce((n, b) => n + b.waiting, 0);
   const left = bs.reduce((n, b) => n + b.total, 0);
-  $('note').textContent = left ? `noch ${left} ${left === 1 ? 'Spiel' : 'Spiele'}` + (waiting ? ` · ${waiting} warten` : '') : '';
+  $('note').textContent = left ? `noch ${left} ${left === 1 ? 'Spiel' : 'Spiele'}` + (waiting ? ` · ${waiting} ${waiting === 1 ? 'wartet' : 'warten'}` : '') : '';
   howTo(S, bs);
 }
 

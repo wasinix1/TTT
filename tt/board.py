@@ -161,6 +161,13 @@ def cup_board(store, cup_id, app):
                 prop = f._pair(store, busy, skip=seeds) or f._pair(store, busy, True, skip=seeds)
             else:
                 prop = f.propose(store, busy) or f.propose(store, busy, force=True)
+            # an accepted challenge goes on at its own place in the line,
+            # below; proposed first only because nobody ahead of it has an
+            # opponent free yet — the teams coming off a table will be. Shown
+            # at the top it would push whoever is ahead back on the wall,
+            # and then they would be called first anyway
+            if prop and ((prop.create or {}).get("meta") or {}).get("challenge"):
+                prop = None
             if prop and len(prop.entrants) >= 2:
                 ents = list(prop.entrants)
                 meta = (prop.create or {}).get("meta") or {}
@@ -213,26 +220,25 @@ def cup_board(store, cup_id, app):
             for r in rows[first:]:
                 r["free"] = True
 
-    seat = 0                     # which match-slot this row is waiting for
+    nxt = 0                      # the next match-slot nobody has yet
     fill = None                  # [slot, how many so far, how many it takes]
     for i, r in enumerate(rows):
         r["position"] = i + 1
         if r["kind"] == "waiting":
             need = r.pop("_need", 2)
-            if fill is None or fill[2] != need:
-                if fill is None:
-                    fill = [seat, 0, need]
-                else:            # a different queue's leftovers: a match of their own
-                    seat += 1
-                    fill = [seat, 0, need]
+            # a slot is taken by the first who waits for it: somebody waiting
+            # alone ahead of a challenge is seated before it, with whoever
+            # turns up for them, and the challenge gets the slot after
+            if fill is None or fill[2] != need:  # or another queue's: a match of their own
+                fill = [nxt, 0, need]
+                nxt += 1
             r["_slot"] = fill[0]
             fill[1] += 1
             if fill[1] == fill[2]:
-                seat += 1
                 fill = None
         else:
-            r["_slot"] = seat
-            seat += 1
+            r["_slot"] = nxt
+            nxt += 1
     for r in rows:
         # how many matches go before this one — the number on a player's
         # phone. Order, not time, so it is exact.
